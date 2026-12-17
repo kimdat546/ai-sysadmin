@@ -1,0 +1,16 @@
+# Bộ nhớ dài hạn — AI nhà trồng 001
+2026-12-18 (Asia/Ho_Chi_Minh).
+## Chủ sở hữu đã xác nhận
+- AI SysAdmin (AI-001) là AI chuyên biệt đầu tiên, quản lý toàn bộ tài nguyên công nghệ, AI, chi phí và điều phối cho AI sau này.
+- Hiện có máy Intel/Xeon cũ, iGPU hoặc CPU-only, VPS CPU; chưa có GPU rời. Tận dụng phần cứng trước, không mua GPU vì giả định.
+- Infrastructure là dự án quản lý tài nguyên hiện hữu; chủ sở hữu sẽ bổ sung thông tin/quyền còn thiếu sau. Không cần đợi để viết prototype offline.
+- Quyết định visibility thuộc chủ sở hữu. Long context phải độc lập phiên chat; lưu kiến thức, quyết định, tiến độ và bàn giao suốt vòng đời. Chủ sở hữu tạo repo và yêu cầu INIT ngày 18/12.
+## Hướng thiết kế đề xuất (chưa benchmark/nghiệm thu)
+- CPU-first, local-first, hybrid có kiểm soát; chọn mô hình nhỏ nhất đủ chất lượng. Dùng thuật toán thường, RAG, tools trước fine-tune. Không cố tái tạo ChatGPT.
+- MVP read-only: Python/FastAPI/Pydantic/SQLite/pytest, psutil, FTS5, Ollama hoặc llama.cpp; Qwen2.5 0.5B/1.5B/3B là baseline đề xuất, không khẳng định tốt nhất.
+- Tách dữ liệu sống khỏi trọng số; phân loại bằng TF-IDF/logistic regression, anomaly detector, incident classifier, resource estimator là hướng ML CPU.
+- AI giáo viên (ChatGPT, Claude, Gemini) hỗ trợ giáo trình, bài kiểm tra, code, giải thích và kiểm chứng; không truyền trọng số, không tự học liên tục. Chỉ dùng dữ liệu huấn luyện có quyền sử dụng phù hợp điều khoản; ưu tiên nguồn mở và dữ liệu do chủ sở hữu xác minh.
+- AI Academy là module tương lai; chưa cần repo riêng. Chi phí trên mỗi tác vụ thành công quan trọng hơn chỉ giá/token.
+## Tham chiếu
+- https://github.com/kimdat546/infrastructure : nguồn chuẩn tài nguyên, policies, runbooks, quota và kết nối; không chép snapshot sống vào đây.
+- PROJECT_STATE là trạng thái hiện tại; ROADMAP/BACKLOG là kế hoạch; ADR là lịch sử quyết định; docs/sessions là bàn giao. Không thay thế nguồn bằng nội dung chat.
