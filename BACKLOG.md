@@ -1,8 +1,8 @@
 # Backlog — cập nhật theo checkpoint
-Trạng thái: TODO / IN_PROGRESS / BLOCKED / DONE (phải có evidence). Tất cả dưới đây TODO, trừ bootstrap đang thực hiện.
+Trạng thái: TODO / IN_PROGRESS / BLOCKED / DONE (phải có evidence). SYS-000 đã đạt kiểm thử phục hồi chức năng; checkpoint chờ review/merge. Các ticket còn lại TODO.
 | ID | Việc | Acceptance | State |
 |---|---|---|---|
-| SYS-000 | Bootstrap context + INIT test | Tài liệu tồn tại trên main; chat mới phục hồi trạng thái | IN_PROGRESS |
+| SYS-000 | Bootstrap context + INIT test | Tài liệu tồn tại trên main; chat mới phục hồi trạng thái; [evidence](docs/sessions/2026-12-18-init-recovery.md) | DONE (functional test; checkpoint pending review/merge) |
 | SYS-001 | Product spec | Owner review scope, MVP, non-goals | TODO |
 | SYS-002 | Architecture spec | ADR/contract, threat model, ownership | TODO |
 | SYS-003 | Python scaffold | local install, CLI health, pytest | TODO |
