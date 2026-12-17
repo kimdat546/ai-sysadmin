@@ -9,3 +9,9 @@
 - SYS-000: phục hồi chức năng thành công từ GitHub; chưa kiểm thử môi trường cách ly tuyệt đối hoặc cross-provider.
 - Đối chiếu infrastructure và MCP read-only; execution disabled, credit unknown. Không thay đổi hạ tầng, không chạy ứng dụng/CI/model hay phát sinh workload.
 - Bước tiếp: review/merge checkpoint, SYS-001/002 owner review phạm vi và kiến trúc V0.1 offline.
+
+## 2026-12-18 — V0.1 offline development slice
+- Prototype 0.1.0.dev0: strict resource schema, transactional SQLite v1 import, CLI, four in-process GET routes, synthetic fixture and JSON report.
+- Sandbox: 17 pytest PASS, package install offline PASS, CLI import twice + health/report PASS; Git blob SHA match for all seven code/config/fixture/test files.
+- Proposed 24h freshness, stale effective status unknown, no execution and unknown billing stays null. No private inventory, live connector integration, CI, deployment or model training.
+- Stacked feature PR depends on PR #1; owner review and remaining V0.1 cost/policy/capability/MCP contracts pending.
