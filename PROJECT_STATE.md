@@ -1,7 +1,7 @@
 # Project state
 Ngày 2026-12-18. Giai đoạn Sprint 0 — khởi tạo bộ nhớ; chưa triển khai V0.1 ứng dụng.
 ## Trạng thái và bằng chứng
-- Chủ sở hữu đã tạo kimdat546/ai-sysadmin; connector đọc metadata xác nhận repo trống, có quyền push; commit README đầu tiên f9276a2ac2089e221d0b763a3bbbd8b643251d71. Bộ hồ sơ bootstrap được chuẩn bị trong phiên INIT; chỉ coi đồng bộ thành công sau đọc lại commit trên main.
+- Chủ sở hữu đã tạo kimdat546/ai-sysadmin; connector đọc metadata xác nhận repo trống, có quyền push; commit README đầu tiên f9276a2ac2089e221d0b763a3bbbd8b643251d71. Bộ hồ sơ bootstrap đã được commit vào main tại 24fa73a05628b2cf249e038b5ed58c3fbcdffbfc. Đã đọc lại thành công đủ 17 tài liệu từ main qua GitHub connector (TRAINING.md thành công ở lần đọc lại). Kiểm thử phục hồi context bằng phiên chat mới vẫn chưa thực hiện.
 - Quyết định lưu long context bằng GitHub được chấp thuận qua yêu cầu INIT. Các spec/stack/benchmark/timeline trong repo là đề xuất có thể điều chỉnh; không coi mọi chi tiết đã được duyệt.
 - Infrastructure MCP lần kiểm tra trước trả read_only, execution_enabled=false, credit balance unknown; phải xác minh lại khi dùng. Không có quyền chạy workload live được xác nhận.
 - Không có mã ứng dụng, model đã huấn luyện, dataset kiểm chứng, deployment hay test đã chạy.
