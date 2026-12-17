@@ -1,0 +1,17 @@
+# AI SysAdmin — AI nhà trồng 001
+
+Trợ lý quản trị hạ tầng và điều phối tài nguyên cá nhân, CPU-first, ưu tiên tận dụng tài nguyên hiện có và kiểm soát chi phí.
+
+## Bắt đầu phiên làm việc
+Đọc [AGENTS.md](AGENTS.md), [PROJECT_STATE.md](PROJECT_STATE.md), [MEMORY.md](MEMORY.md), [ROADMAP.md](ROADMAP.md), [BACKLOG.md](BACKLOG.md), sau đó đọc ADR và handoff được chỉ định trong PROJECT_STATE.md. Đối chiếu chính sách và inventory mới nhất tại [infrastructure](https://github.com/kimdat546/infrastructure).
+
+## Tài liệu
+- [Product specification](docs/PRODUCT.md) và [Architecture](docs/ARCHITECTURE.md)
+- [Quy trình lưu context](docs/CONTEXT.md)
+- [Quy trình đào tạo AI](docs/TRAINING.md) và [Evaluation](evaluations/README.md)
+- [Quy trình vận hành và nghiệm thu](docs/OPERATIONS.md)
+- [Changelog](CHANGELOG.md)
+
+Nguồn sự thật về thiết kế, mã nguồn, quyết định, tiến độ và đánh giá SysAdmin là repo này; nguồn sự thật về tài nguyên, quyền và chi phí là infrastructure. AI Academy là ý tưởng tương lai, chưa cần repository riêng.
+
+Khởi tạo 2026-12-18. Chưa có ứng dụng, deployment hoặc model đã huấn luyện. Không lưu bí mật hoặc dữ liệu vận hành nhạy cảm ở đây.
