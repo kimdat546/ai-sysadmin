@@ -1,11 +1,11 @@
 """Strict offline observations; none of these records grants authority."""
-import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.json_input import strict_json
 from app.registry import MAX_BYTES, Slug, now_utc, query_resources, report
 
 Amount = Annotated[int, Field(ge=0, le=2**63 - 1)]
@@ -95,15 +95,7 @@ def load_context(path: Path | None, *, now=None):
     if len(raw) > MAX_BYTES:
         raise ValueError("context too large")
 
-    def unique_pairs(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("duplicate JSON key")
-            result[key] = value
-        return result
-
-    context = Context.model_validate_json(json.dumps(json.loads(raw, object_pairs_hook=unique_pairs), allow_nan=False))
+    context = Context.model_validate_json(strict_json(raw, max_bytes=MAX_BYTES))
     current = now if now is not None else now_utc()
     if any(row.observed_at > current for rows in (context.costs, context.quotas, context.permissions) for row in rows):
         raise ValueError("future observation")

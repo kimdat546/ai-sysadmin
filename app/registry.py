@@ -9,6 +9,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.json_input import strict_json
+
 Slug = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,63}$")]
 Count = Annotated[int, Field(ge=0, le=2**31 - 1)]
 MAX_BYTES = 1_000_000
@@ -61,18 +63,11 @@ def read_snapshot(path: Path, *, now=None):
         raw = handle.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("snapshot too large")
-    def unique_pairs(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("duplicate JSON key")
-            result[key] = value
-        return result
-    parsed = json.loads(raw, object_pairs_hook=unique_pairs)
-    snapshot = Snapshot.model_validate_json(json.dumps(parsed, allow_nan=False))
+    snapshot = Snapshot.model_validate_json(strict_json(raw, max_bytes=MAX_BYTES))
     if len({r.id for r in snapshot.resources}) != len(snapshot.resources):
         raise ValueError("duplicate resource id")
-    if any(r.observed_at > (now if now is not None else now_utc()) for r in snapshot.resources):
+    current = now if now is not None else now_utc()
+    if any(r.observed_at > current for r in snapshot.resources):
         raise ValueError("future observation")
     return snapshot.resources
 
@@ -86,6 +81,18 @@ def _check_registry_size(conn):
                          (MAX_RESOURCES + 1,)).fetchone()[0]
     if count > MAX_RESOURCES:
         raise ValueError("registry resource limit exceeded")
+
+
+def _decode_resource(key, payload):
+    if not isinstance(payload, str):
+        raise ValueError("invalid or oversized registry payload")
+    resource = Resource.model_validate_json(strict_json(payload, max_bytes=MAX_PAYLOAD_BYTES))
+    if resource.id != key:
+        raise ValueError("registry id mismatch")
+    return resource
+
+
+PAYLOAD_SELECT = "CASE WHEN typeof(payload) = 'text' AND length(CAST(payload AS BLOB)) <= ? THEN payload END"
 
 
 def import_snapshot(db: Path, snapshot: Path, *, now=None):
@@ -103,12 +110,11 @@ def import_snapshot(db: Path, snapshot: Path, *, now=None):
             raise ValueError("unsupported database schema")
         _check_registry_size(conn)
         for resource in resources:
-            row = conn.execute("SELECT payload FROM resources WHERE id=?", (resource.id,)).fetchone()
+            row = conn.execute("SELECT " + PAYLOAD_SELECT + " FROM resources WHERE id=?",
+                               (MAX_PAYLOAD_BYTES, resource.id)).fetchone()
             payload = resource.model_dump_json()
             if row:
-                old = Resource.model_validate_json(row[0])
-                if old.id != resource.id:
-                    raise ValueError("registry id mismatch")
+                old = _decode_resource(resource.id, row[0])
                 if old == resource:
                     counts["unchanged"] += 1
                     continue
@@ -127,16 +133,12 @@ def query_resources(db: Path, resource_id=None, *, now=None):
             raise ValueError("unsupported database schema")
         conn.execute("BEGIN")
         _check_registry_size(conn)
-        select = "SELECT id, CASE WHEN length(CAST(payload AS BLOB)) <= ? THEN payload END FROM resources"
+        select = "SELECT id, " + PAYLOAD_SELECT + " FROM resources"
         rows = (conn.execute(select + " ORDER BY id", (MAX_PAYLOAD_BYTES,)) if resource_id is None
                 else conn.execute(select + " WHERE id=?", (MAX_PAYLOAD_BYTES, resource_id)))
         output = []
         for key, payload in rows:
-            if payload is None:
-                raise ValueError("registry payload limit exceeded")
-            resource = Resource.model_validate_json(payload)
-            if key != resource.id:
-                raise ValueError("registry id mismatch")
+            resource = _decode_resource(key, payload)
             freshness = ("unknown" if resource.observed_at > current else
                          "stale" if current - resource.observed_at > timedelta(hours=24) else "fresh")
             output.append({**resource.model_dump(mode="json"), "freshness": freshness,

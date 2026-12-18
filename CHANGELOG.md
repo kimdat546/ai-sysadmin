@@ -28,3 +28,8 @@
 - Added half-open period status and credit expiry status; never infer spendable credit or verified billing.
 - 63 pytest PASS (50 regression + 13 new), offline package install and smoke PASS, 20 observed pinned versions and dependency closure verified. Added acceptance matrix and handoff.
 - SQLite schema v1 unchanged; no live MCP access granted, no paid compute, CI or deployment. Review/release and compatibility/restore work pending.
+
+## 2026-12-18 — V0.1 recovery and JSON boundary
+- Shared strict JSON parser across resource/context/mock MCP and stored payload validation for reads/updates.
+- 78 pytest PASS (63 regression + 15 new), synthetic backup/restore and offline install/smoke PASS. SQLite v1 unchanged.
+- Clean multi-runtime dependency lock and security/owner review pending; unrelated global pip check conflict recorded. No paid workload, CI or deployment.
