@@ -134,6 +134,7 @@ def report(db: Path, *, now=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="AI-001 offline registry")
     parser.add_argument("--db", type=Path, required=True)
+    parser.add_argument("--context", type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
     ingest = commands.add_parser("import")
     ingest.add_argument("snapshot", type=Path)
@@ -142,12 +143,20 @@ def main(argv=None):
     detail.add_argument("id")
     commands.add_parser("report")
     commands.add_parser("health")
+    commands.add_parser("capabilities")
+    commands.add_parser("costs")
+    commands.add_parser("policies")
     args = parser.parse_args(argv)
     try:
         if args.command == "import":
             result = import_snapshot(args.db, args.snapshot)
-        elif args.command == "report":
-            result = report(args.db)
+        elif args.command in {"report", "capabilities", "costs", "policies"}:
+            from app.contracts import capabilities, costs, full_report, load_context, policies
+            context = load_context(args.context)
+            result = {"report": lambda: full_report(args.db, context),
+                      "capabilities": lambda: capabilities(args.db),
+                      "costs": lambda: costs(context),
+                      "policies": lambda: policies(context)}[args.command]()
         elif args.command == "health":
             query_resources(args.db)
             result = {"status": "ok", "schema_version": SCHEMA_VERSION, "execution_enabled": False}

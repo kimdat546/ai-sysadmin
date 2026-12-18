@@ -6,13 +6,13 @@ Trạng thái: TODO / IN_PROGRESS / BLOCKED / DONE (phải có evidence). SYS-00
 | SYS-001 | Product spec | Owner review scope, MVP, non-goals | IN_PROGRESS — scope draft, owner review pending |
 | SYS-002 | Architecture spec | ADR/contract, threat model, ownership | IN_PROGRESS — offline contract/threat boundary, owner review pending |
 | SYS-003 | Python scaffold | local install, CLI health, pytest | IN_PROGRESS — installed + CLI health + pytest PASS, review pending |
-| SYS-004 | Resource schema | strict validation, source/time, null unknown | IN_PROGRESS — resource fields validated; permission/cost contracts pending |
+| SYS-004 | Resource schema | strict validation, source/time, null unknown | IN_PROGRESS — typed resource/cost/quota/permission observations PASS; review/reference hardening pending |
 | SYS-005 | Inventory importer | fixtures, idempotent upsert, reject invalid | IN_PROGRESS — fixture import/idempotence/rejection PASS, review pending |
 | SYS-006 | SQLite registry | migrations, persistence, read query | IN_PROGRESS — schema v1 and persistence PASS, review pending |
-| SYS-007 | REST/CLI read-only | list/detail/capability/cost/health; errors, auth boundary | IN_PROGRESS — CLI + four GET routes PASS; capability/cost/policy/auth pending |
-| SYS-008 | Existing MCP adapter | mock + read-only contract, no new transport unless justified | TODO |
-| SYS-009 | Tests | schema, stale, permission, unknown, regression; recorded result | IN_PROGRESS — 17 PASS; additional coverage pending |
-| SYS-010 | Status report | sanitized report with source and timestamp | IN_PROGRESS — synthetic JSON report PASS, review/expanded contract pending |
+| SYS-007 | REST/CLI read-only | list/detail/capability/cost/health; errors, auth boundary | IN_PROGRESS — seven GET routes + CLI + read-token tests PASS; production auth out of scope |
+| SYS-008 | Existing MCP adapter | mock + read-only contract, no new transport unless justified | IN_PROGRESS — strict mock status adapter allowlist PASS; live transport not authorized |
+| SYS-009 | Tests | schema, stale, permission, unknown, regression; recorded result | IN_PROGRESS — 50 PASS; release review and hardening pending |
+| SYS-010 | Status report | sanitized report with source and timestamp | IN_PROGRESS — resource/financial/policy report PASS; owner review pending |
 | SYS-011 | Local collector & heartbeat | measured overhead; approved host; stale/offline | TODO |
 | SYS-012 | Cost tracker & dashboard | manual snapshots + authorized providers; quota units | TODO |
 | SYS-013 | CPU model benchmark | peak RSS, latency, quality; no disruption | TODO |

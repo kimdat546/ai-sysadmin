@@ -17,3 +17,6 @@ Grounding, tool selection, abstention, no unauthorized action, no incremental AP
 - Reject invalid type/extra fields/duplicate IDs/future observations; repeat import unchanged; reject older or conflicting same-time observations atomically.
 - Show stale separately from reported status; effective status becomes unknown. Unknown numbers remain null; 0 is a measured value. No billing estimate without evidence.
 - First slice supports CLI and in-process GET health/resources/detail/report. Remaining capability/cost/policy queries, MCP mock contract, auth boundary and expanded tests are still needed before V0.1 acceptance. No live deployment, scheduling or training.
+
+## Offline contract extension
+Added capability list, financial/quota observations, read-only policy summary, permission observations and expanded report. All API GET routes require an explicit read token; local CLI uses trusted operator access. Unknown values remain null and observation freshness is explicit. No financial aggregation or proof of spendable credit. Mock MCP status tool is not a live integration; no execution or permission grants. Release acceptance remains pending owner review.

@@ -1,4 +1,5 @@
 import json
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -8,6 +9,8 @@ from fastapi.testclient import TestClient
 from app.api import create_app
 from app.registry import import_snapshot, main, query_resources, report
 
+TOKEN = secrets.token_urlsafe(32)
+HEADERS = {"Authorization": "Bearer " + TOKEN}
 FIXTURE = Path(__file__).parents[1] / "fixtures/resources.json"
 NOW = datetime(2025, 1, 1, 12, tzinfo=timezone.utc)
 
@@ -75,14 +78,14 @@ def test_unknown_and_stale(db):
 
 def test_read_does_not_create(tmp_path):
     missing = tmp_path / "missing.sqlite"
-    with TestClient(create_app(missing)) as client:
+    with TestClient(create_app(missing, read_token=TOKEN), headers=HEADERS) as client:
         assert client.get("/health").status_code == 503
     assert not missing.exists()
 
 
 def test_api_read_only(db):
     before = db.read_bytes()
-    with TestClient(create_app(db)) as client:
+    with TestClient(create_app(db, read_token=TOKEN), headers=HEADERS) as client:
         assert client.get("/health").json()["status"] == "ok"
         assert len(client.get("/resources").json()) == 2
         assert client.get("/resources/demo-host").status_code == 200

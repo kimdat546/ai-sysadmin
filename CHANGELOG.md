@@ -15,3 +15,10 @@
 - Sandbox: 17 pytest PASS, package install offline PASS, CLI import twice + health/report PASS; Git blob SHA match for all seven code/config/fixture/test files.
 - Proposed 24h freshness, stale effective status unknown, no execution and unknown billing stays null. No private inventory, live connector integration, CI, deployment or model training.
 - Stacked feature PR depends on PR #1; owner review and remaining V0.1 cost/policy/capability/MCP contracts pending.
+
+## 2026-12-18 — V0.1 contracts / access boundary
+- Added strict financial and permission observations from optional bounded read-only JSON sidecar; no mixed currency/unit aggregation, unknown remains null, UTC source/freshness.
+- Added capabilities/costs/policies GET and CLI, expanded report. Explicit read token required on every GET route; deny missing/wrong/duplicate authorization headers.
+- Added mock-only Infrastructure MCP status adapter; only get_system_status with empty object allowed, strict response, never grants execution. Real status read verified; discovery disabled.
+- 50 pytest PASS, offline build/install and installed CLI report smoke PASS. No live deployment, external compute or CI.
+- Same PR #2, review pending. Scope/architecture not approved merely by prototype; hardening next.

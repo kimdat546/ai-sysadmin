@@ -17,4 +17,4 @@ Nguồn sự thật về thiết kế, mã nguồn, quyết định, tiến đ�
 Khởi tạo 2026-12-18. Prototype V0.1 offline đang review; chưa có deployment hoặc model đã huấn luyện. Không lưu bí mật hoặc dữ liệu vận hành nhạy cảm ở đây.
 
 ## Chạy prototype offline (không triển khai)
-Xem [V0.1 offline guide](docs/V01_OFFLINE.md) và [test evidence](evaluations/2026-12-18-v01-offline.md).
+Xem [V0.1 offline guide](docs/V01_OFFLINE.md) và [test evidence (slice 1)](evaluations/2026-12-18-v01-offline.md), [test evidence (contracts)](evaluations/2026-12-18-v01-contracts.md).

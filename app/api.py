@@ -1,42 +1,65 @@
-"""In-process REST prototype; no network listener is started here."""
+"""Authenticated in-process REST prototype; no listener or execution tools."""
+import secrets
 import sqlite3
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 
-from app.registry import query_resources, report
+from app.contracts import capabilities, costs, full_report, load_context, policies
+from app.registry import query_resources
 
 
-def create_app(db: Path) -> FastAPI:
-    api = FastAPI(title="AI-001 offline registry", docs_url=None, redoc_url=None, openapi_url=None)
+def create_app(db: Path, *, read_token: str, context_path: Path | None = None) -> FastAPI:
+    if (not isinstance(read_token, str) or len(read_token) < 32 or len(read_token) > 256
+            or not read_token.isascii() or not read_token.isprintable() or any(c.isspace() for c in read_token)):
+        raise ValueError("explicit read token required")
+    expected = ("Bearer " + read_token).encode("ascii")
+    context = load_context(context_path)
 
-    def read(resource_id=None):
+    def authorize(authorization: list[str] | None = Header(default=None)):
+        if (authorization is None or len(authorization) != 1 or len(authorization[0]) > 263
+                or not secrets.compare_digest(authorization[0].encode("utf-8"), expected)):
+            raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+
+    api = FastAPI(title="AI-001 offline registry", docs_url=None, redoc_url=None,
+                  openapi_url=None, dependencies=[Depends(authorize)])
+
+    def safe(fn, *args):
         try:
-            return query_resources(db, resource_id)
+            return fn(*args)
         except (OSError, ValueError, sqlite3.Error):
             raise HTTPException(503, "registry unavailable") from None
 
     @api.get("/health")
     def health():
-        read()
+        safe(query_resources, db)
         return {"status": "ok", "execution_enabled": False}
 
     @api.get("/resources")
     def resources():
-        return read()
+        return safe(query_resources, db)
 
     @api.get("/resources/{resource_id}")
     def detail(resource_id: str):
-        rows = read(resource_id)
+        rows = safe(query_resources, db, resource_id)
         if not rows:
             raise HTTPException(404, "resource not found")
         return rows[0]
 
+    @api.get("/capabilities")
+    def read_capabilities():
+        return safe(capabilities, db)
+
+    @api.get("/costs")
+    def read_costs():
+        return costs(context)
+
+    @api.get("/policies")
+    def read_policies():
+        return policies(context)
+
     @api.get("/report")
     def status_report():
-        try:
-            return report(db)
-        except (OSError, ValueError, sqlite3.Error):
-            raise HTTPException(503, "registry unavailable") from None
+        return safe(full_report, db, context)
 
     return api

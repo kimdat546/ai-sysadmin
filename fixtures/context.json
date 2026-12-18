@@ -1,0 +1,5 @@
+{
+  "costs": [{"id":"demo-cost","provider":"demo-provider","project":null,"source":"fixture","source_ref":"synthetic-v2","observed_at":"2025-01-01T00:00:00Z","period_start":"2025-01-01T00:00:00Z","period_end":"2025-02-01T00:00:00Z","currency":"USD","category":"variable","billed_microunits":null,"accrued_microunits":0,"estimated_microunits":null,"credit_microunits":null,"credit_expires_at":null}],
+  "quotas": [{"id":"demo-quota","provider":"demo-provider","project":null,"source":"fixture","source_ref":"synthetic-v2","observed_at":"2025-01-01T00:00:00Z","period_start":"2025-01-01T00:00:00Z","period_end":"2025-02-01T00:00:00Z","unit":"requests","included":null,"used":0}],
+  "permissions": [{"id":"demo-permission","resource_id":"demo-host","source":"fixture","source_ref":"synthetic-v2","observed_at":"2025-01-01T00:00:00Z","access":"read-only"}]
+}
