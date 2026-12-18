@@ -1,0 +1,6 @@
+{
+  "resources": [
+    {"id":"demo-host","type":"host","source":"fixture","source_ref":"synthetic-v1","observed_at":"2025-01-01T00:00:00Z","status":"online","capabilities":["cpu"],"cpu_threads":4,"ram_total_mib":4096,"ram_available_mib":1024},
+    {"id":"demo-provider","type":"provider","source":"fixture","source_ref":"synthetic-v1","observed_at":"2025-01-01T00:00:00Z","status":"unknown","capabilities":[],"cpu_threads":null,"ram_total_mib":null,"ram_available_mib":null}
+  ]
+}

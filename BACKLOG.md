@@ -1,18 +1,18 @@
 # Backlog — cập nhật theo checkpoint
-Trạng thái: TODO / IN_PROGRESS / BLOCKED / DONE (phải có evidence). SYS-000 đã đạt kiểm thử phục hồi chức năng; checkpoint chờ review/merge. Các ticket còn lại TODO.
+Trạng thái: TODO / IN_PROGRESS / BLOCKED / DONE (phải có evidence). SYS-000 đã đạt kiểm thử phục hồi chức năng; checkpoint chờ review/merge. Các ticket V0.1 đang thực hiện, chờ review/hoàn thiện; chưa đánh dấu DONE khi chưa đạt đủ gate.
 | ID | Việc | Acceptance | State |
 |---|---|---|---|
 | SYS-000 | Bootstrap context + INIT test | Tài liệu tồn tại trên main; chat mới phục hồi trạng thái; [evidence](docs/sessions/2026-12-18-init-recovery.md) | DONE (functional test; checkpoint pending review/merge) |
-| SYS-001 | Product spec | Owner review scope, MVP, non-goals | TODO |
-| SYS-002 | Architecture spec | ADR/contract, threat model, ownership | TODO |
-| SYS-003 | Python scaffold | local install, CLI health, pytest | TODO |
-| SYS-004 | Resource schema | strict validation, source/time, null unknown | TODO |
-| SYS-005 | Inventory importer | fixtures, idempotent upsert, reject invalid | TODO |
-| SYS-006 | SQLite registry | migrations, persistence, read query | TODO |
-| SYS-007 | REST/CLI read-only | list/detail/capability/cost/health; errors, auth boundary | TODO |
-| SYS-008 | Existing MCP adapter | mock + read-only contract, no new transport unless justified | TODO |
-| SYS-009 | Tests | schema, stale, permission, unknown, regression; recorded result | TODO |
-| SYS-010 | Status report | sanitized report with source and timestamp | TODO |
+| SYS-001 | Product spec | Owner review scope, MVP, non-goals | IN_PROGRESS — scope draft, owner review pending |
+| SYS-002 | Architecture spec | ADR/contract, threat model, ownership | IN_PROGRESS — offline contract/threat boundary, owner review pending |
+| SYS-003 | Python scaffold | local install, CLI health, pytest | IN_PROGRESS — installed + CLI health + pytest PASS, review pending |
+| SYS-004 | Resource schema | strict validation, source/time, null unknown | IN_PROGRESS — typed resource/cost/quota/permission observations PASS; reference/expiry and malformed JSON hardening PASS; review pending |
+| SYS-005 | Inventory importer | fixtures, idempotent upsert, reject invalid | IN_PROGRESS — fixture import/idempotence/rejection and cumulative cap rollback PASS; review pending |
+| SYS-006 | SQLite registry | migrations, persistence, read query | IN_PROGRESS — schema v1, persistence and bounded reads PASS; synthetic backup/restore drill PASS; review pending |
+| SYS-007 | REST/CLI read-only | list/detail/capability/cost/health; errors, auth boundary | IN_PROGRESS — seven GET routes + CLI + read-token and fail-closed reference tests PASS; production auth out of scope |
+| SYS-008 | Existing MCP adapter | mock + read-only contract, no new transport unless justified | IN_PROGRESS — strict mock status adapter allowlist PASS; live transport not authorized |
+| SYS-009 | Tests | schema, stale, permission, unknown, regression; recorded result | IN_PROGRESS — 78 PASS; malformed input and synthetic restore PASS; clean environment portability and release review pending |
+| SYS-010 | Status report | sanitized report with source and timestamp | IN_PROGRESS — resource/financial/policy report + reference/expiry PASS; owner review pending |
 | SYS-011 | Local collector & heartbeat | measured overhead; approved host; stale/offline | TODO |
 | SYS-012 | Cost tracker & dashboard | manual snapshots + authorized providers; quota units | TODO |
 | SYS-013 | CPU model benchmark | peak RSS, latency, quality; no disruption | TODO |
