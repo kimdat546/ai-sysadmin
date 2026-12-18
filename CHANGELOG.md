@@ -22,3 +22,9 @@
 - Added mock-only Infrastructure MCP status adapter; only get_system_status with empty object allowed, strict response, never grants execution. Real status read verified; discovery disabled.
 - 50 pytest PASS, offline build/install and installed CLI report smoke PASS. No live deployment, external compute or CI.
 - Same PR #2, review pending. Scope/architecture not approved merely by prototype; hardening next.
+
+## 2026-12-18 — V0.1 hardening
+- Bounded total registry rows and read payload; atomic over-limit rollback, ID checks, reference validation at CLI/API/report.
+- Added half-open period status and credit expiry status; never infer spendable credit or verified billing.
+- 63 pytest PASS (50 regression + 13 new), offline package install and smoke PASS, 20 observed pinned versions and dependency closure verified. Added acceptance matrix and handoff.
+- SQLite schema v1 unchanged; no live MCP access granted, no paid compute, CI or deployment. Review/release and compatibility/restore work pending.

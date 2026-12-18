@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 
-from app.contracts import capabilities, costs, full_report, load_context, policies
+from app.contracts import capabilities, checked_costs, checked_policies, full_report, load_context
 from app.registry import query_resources
 
 
@@ -52,11 +52,11 @@ def create_app(db: Path, *, read_token: str, context_path: Path | None = None) -
 
     @api.get("/costs")
     def read_costs():
-        return costs(context)
+        return safe(checked_costs, db, context)
 
     @api.get("/policies")
     def read_policies():
-        return policies(context)
+        return safe(checked_policies, db, context)
 
     @api.get("/report")
     def status_report():

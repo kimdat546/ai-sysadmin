@@ -113,7 +113,14 @@ def load_context(path: Path | None, *, now=None):
 def view(row, current):
     freshness = ("unknown" if row.observed_at > current else
                  "stale" if current - row.observed_at > timedelta(hours=24) else "fresh")
-    return {**row.model_dump(mode="json"), "freshness": freshness}
+    result = {**row.model_dump(mode="json"), "freshness": freshness}
+    if isinstance(row, PeriodObservation):
+        result["period_status"] = ("upcoming" if current < row.period_start else
+                                   "ended" if current >= row.period_end else "active")
+    if isinstance(row, Cost):
+        result["credit_expiry_status"] = ("unknown" if row.credit_expires_at is None else
+                                          "expired" if current >= row.credit_expires_at else "not_expired")
+    return result
 
 
 def costs(context, *, now=None):
@@ -139,7 +146,29 @@ def capabilities(db, *, now=None):
              "execution_enabled": False} for r in rows]
 
 
+def validate_references(context, resources):
+    types = {row["id"]: row["type"] for row in resources}
+    if any(row.resource_id not in types for row in context.permissions):
+        raise ValueError("unknown permission resource")
+    if any(types.get(row.provider) != "provider" for row in (*context.costs, *context.quotas)):
+        raise ValueError("unknown or invalid financial provider")
+
+
+def checked_costs(db, context, *, now=None):
+    current = now if now is not None else now_utc()
+    validate_references(context, query_resources(db, now=current))
+    return costs(context, now=current)
+
+
+def checked_policies(db, context, *, now=None):
+    current = now if now is not None else now_utc()
+    validate_references(context, query_resources(db, now=current))
+    return policies(context, now=current)
+
+
 def full_report(db, context, *, now=None):
     current = now if now is not None else now_utc()
-    return {**report(db, now=current), "financial_observations": costs(context, now=current),
+    base = report(db, now=current)
+    validate_references(context, base["resources"])
+    return {**base, "financial_observations": costs(context, now=current),
             "policy": policies(context, now=current)}

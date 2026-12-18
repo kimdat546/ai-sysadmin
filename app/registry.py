@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 Slug = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,63}$")]
 Count = Annotated[int, Field(ge=0, le=2**31 - 1)]
 MAX_BYTES = 1_000_000
+MAX_RESOURCES = 1000
+MAX_PAYLOAD_BYTES = 4096
 SCHEMA_VERSION = 1
 
 
@@ -79,6 +81,13 @@ def _version(conn):
     return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
+def _check_registry_size(conn):
+    count = conn.execute("SELECT count(*) FROM (SELECT 1 FROM resources LIMIT ?)",
+                         (MAX_RESOURCES + 1,)).fetchone()[0]
+    if count > MAX_RESOURCES:
+        raise ValueError("registry resource limit exceeded")
+
+
 def import_snapshot(db: Path, snapshot: Path, *, now=None):
     resources = read_snapshot(snapshot, now=now)
     counts = {"inserted": 0, "updated": 0, "unchanged": 0}
@@ -92,11 +101,14 @@ def import_snapshot(db: Path, snapshot: Path, *, now=None):
             conn.execute("PRAGMA user_version=1")
         elif version != SCHEMA_VERSION:
             raise ValueError("unsupported database schema")
+        _check_registry_size(conn)
         for resource in resources:
             row = conn.execute("SELECT payload FROM resources WHERE id=?", (resource.id,)).fetchone()
             payload = resource.model_dump_json()
             if row:
                 old = Resource.model_validate_json(row[0])
+                if old.id != resource.id:
+                    raise ValueError("registry id mismatch")
                 if old == resource:
                     counts["unchanged"] += 1
                     continue
@@ -104,6 +116,7 @@ def import_snapshot(db: Path, snapshot: Path, *, now=None):
                     raise ValueError("older or conflicting observation")
             conn.execute("INSERT INTO resources VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", (resource.id, payload))
             counts["updated" if row else "inserted"] += 1
+        _check_registry_size(conn)
     return counts
 
 
@@ -112,11 +125,18 @@ def query_resources(db: Path, resource_id=None, *, now=None):
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         if _version(conn) != SCHEMA_VERSION:
             raise ValueError("unsupported database schema")
-        rows = (conn.execute("SELECT payload FROM resources ORDER BY id") if resource_id is None
-                else conn.execute("SELECT payload FROM resources WHERE id=?", (resource_id,)))
+        conn.execute("BEGIN")
+        _check_registry_size(conn)
+        select = "SELECT id, CASE WHEN length(CAST(payload AS BLOB)) <= ? THEN payload END FROM resources"
+        rows = (conn.execute(select + " ORDER BY id", (MAX_PAYLOAD_BYTES,)) if resource_id is None
+                else conn.execute(select + " WHERE id=?", (MAX_PAYLOAD_BYTES, resource_id)))
         output = []
-        for (payload,) in rows:
+        for key, payload in rows:
+            if payload is None:
+                raise ValueError("registry payload limit exceeded")
             resource = Resource.model_validate_json(payload)
+            if key != resource.id:
+                raise ValueError("registry id mismatch")
             freshness = ("unknown" if resource.observed_at > current else
                          "stale" if current - resource.observed_at > timedelta(hours=24) else "fresh")
             output.append({**resource.model_dump(mode="json"), "freshness": freshness,
@@ -151,12 +171,12 @@ def main(argv=None):
         if args.command == "import":
             result = import_snapshot(args.db, args.snapshot)
         elif args.command in {"report", "capabilities", "costs", "policies"}:
-            from app.contracts import capabilities, costs, full_report, load_context, policies
+            from app.contracts import capabilities, full_report, load_context, checked_costs, checked_policies
             context = load_context(args.context)
             result = {"report": lambda: full_report(args.db, context),
                       "capabilities": lambda: capabilities(args.db),
-                      "costs": lambda: costs(context),
-                      "policies": lambda: policies(context)}[args.command]()
+                      "costs": lambda: checked_costs(args.db, context),
+                      "policies": lambda: checked_policies(args.db, context)}[args.command]()
         elif args.command == "health":
             query_resources(args.db)
             result = {"status": "ok", "schema_version": SCHEMA_VERSION, "execution_enabled": False}
