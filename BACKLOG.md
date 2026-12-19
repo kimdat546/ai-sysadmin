@@ -47,3 +47,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 1.7B đo CPU và luồng con](docs/sessions/2026-12-20-mac-task.md). Câu 1 đếm 219 token, dừng trước stdout khi RSS cộng đạt 2056,45 MiB. Đã thu hồi và phục hồi. 0/6 đầu ra, chưa chấm.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Chẩn đoán RSS Mac 512](docs/sessions/2026-12-20-mac-rss.md) đạt fixture offline, chưa đo RAM thực. Chuẩn 2048 giữ nguyên, 1.7B vẫn 0/6 đầu ra trên Mac.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac 1.7B chẩn đoán 512](docs/sessions/2026-12-20-mac512.md) đếm 219 token, dừng completion vì tải tăng 2,029 trước đầu ra. Đã phục hồi. Chưa xác định mức giảm RSS. Chuẩn 2048 vẫn 0/6.
