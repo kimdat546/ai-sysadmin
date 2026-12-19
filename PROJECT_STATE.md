@@ -49,3 +49,6 @@ Từ 384bbc0, rà khớp 27/27 nhãn công khai bằng phép tính riêng. Tập
 
 ## Checkpoint hiện hành 19/12 · rà độ phù hợp SYS-014
 12e12ce đạt 393/393 mỗi bản Python 3.11–3.13 với -W error. [Rà bốn chủ đề](evaluations/2026-12-19-retrieval.md) và [handoff](docs/sessions/2026-12-19-retrieval-review.md). SYS-013/014 đang triển khai, chưa đánh giá sinh. V0.2 live và SYS-023 vẫn bị chặn.
+
+## Checkpoint hiện hành 19/12 · pilot CPU
+bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-12-19-pilot.md) dừng khi đếm token trên cả hai GGUF do tải, độ trễ giám sát hoặc áp lực RAM. Truy xuất quy tắc đúng 6/6, chưa sinh. [Bàn giao](docs/sessions/2026-12-19-pilot.md). SYS-013/014 đang triển khai. V0.2 live và SYS-023 giữ nguyên.

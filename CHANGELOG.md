@@ -76,3 +76,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-19 — Rà truy xuất SYS-014
 - Hỗ trợ câu hỏi tương đương về nội dung bàn giao có hoặc không dấu. Giới hạn mẫu theo từng chủ đề và thêm [31 ca hồi quy](evaluations/2026-12-19-retrieval.md).
+
+## 2026-12-19 — Pilot CPU công khai
+- Thêm runner CLI macOS, kiểm tra SHA-256 và ngân sách token, giám sát và thu hồi worker. [Năm lượt dừng trước sinh](evaluations/2026-12-19-pilot.md). Chưa đánh giá được chất lượng model.
