@@ -18,11 +18,13 @@ READ_BLOCK = 64 << 10
 READ_RATE = 3 << 20
 WRITE_BLOCK = 32768
 WRITE_DELAY = .09
+WRITE_BATCH = 1 << 20
+BATCH_REST = 2
 TIMEOUT = 3600
 PROGRESS = 8 << 20
-OFFSET = 397410304
+OFFSET = 839090176
 SIZE = 1282439584
-PREFIX = "e29f94d58eebf77a7c2d22c59873c193927a477f84bd3df17e1d671c27aa16bf"
+PREFIX = "4ef0e6017b25b1792b44bdbbf5b03a602576ba90a4710a067df11adce8ec9baa"
 TARGET = Path("qwen3-17-q4km.gguf")
 SSH = """ssh -T -a -x -S none -oBatchMode=yes -oStrictHostKeyChecking=yes
 -oUpdateHostKeys=no -oClearAllForwardings=yes -oPermitLocalCommand=no
@@ -35,6 +37,12 @@ def check_file(fd, path, size, dest=True):
             or not os.path.samestat(s, path.lstat()) or s.st_size != size
             or stat.S_IMODE(s.st_mode) not in ((0o600,) if dest else (0o600, 0o644))):
         raise ValueError("unsafe file")
+
+
+def rest(seconds):
+    deadline = monotonic() + seconds
+    while (remaining := deadline - monotonic()) > 0:
+        sleep(remaining)
 
 
 def sha(fd, length, *, phase=None):
@@ -54,9 +62,7 @@ def sha(fd, length, *, phase=None):
                 if pos % PROGRESS < len(data):
                     report(phase, "hashed", pos)
                 # A fresh rest after each block. Slow I/O never earns credit.
-                deadline = monotonic() + len(data) / READ_RATE
-                while (remaining := deadline - monotonic()) > 0:
-                    sleep(remaining)
+                rest(len(data) / READ_RATE)
         return h.hexdigest()
     except BaseException:
         if phase:
@@ -87,10 +93,11 @@ def append(fd, stream):
     report("append start", 0)
     try:
         while pos < SIZE:
-            data = os.read(stream, min(WRITE_BLOCK, SIZE-pos))
+            left = WRITE_BATCH - (pos-OFFSET) % WRITE_BATCH
+            data = os.read(stream, min(WRITE_BLOCK, SIZE-pos, left))
             if not data:
                 raise EOFError
-            sleep(WRITE_DELAY * len(data) / WRITE_BLOCK)
+            rest(WRITE_DELAY * len(data) / WRITE_BLOCK)
             check_file(fd, TARGET, pos)
             written = os.write(fd, data)
             pos += written
@@ -98,6 +105,9 @@ def append(fd, stream):
                 raise IOError("short write")
             if (pos-OFFSET) % PROGRESS < written:
                 report("append written", pos-OFFSET)
+            # Scheduled pauses only. A guard failure kills this worker even at rest.
+            if written == left or pos == SIZE:
+                rest(BATCH_REST)
         if os.read(stream, 1):
             raise ValueError("extra data")
         os.fsync(fd)
@@ -145,11 +155,11 @@ def transfer(base, fd, *, audit=False):
             report(type(exc).__name__, str(exc))
             os._exit(1)
         os._exit(0)
-    with open(os.devnull, "rb") as null:
-        os.dup2(null.fileno(), 0)
     pending = True
-    start = last = probe = monotonic()
     try:
+        start = last = probe = monotonic()
+        with open(os.devnull, "rb") as null:
+            os.dup2(null.fileno(), 0)
         while True:
             sleep(.045)
             if monotonic()-probe >= 2:
@@ -159,7 +169,7 @@ def transfer(base, fd, *, audit=False):
             now = monotonic()
             watch(base, s, now-last)
             last = now
-            if now-start > TIMEOUT:
+            if now-start >= TIMEOUT:
                 raise TimeoutError
             done, status = os.waitpid(pid, os.WNOHANG)
             if done:
@@ -233,12 +243,21 @@ def remote(mode):
     print("AUDITED" if audit else "VERIFIED", flush=True)
 
 
-def send(cmd, source):
+def verify_source(fd, path):
+    check_file(fd, path, SIZE, False)
+    if sha(fd, OFFSET) != PREFIX or sha(fd, SIZE) != e.LARGE:
+        raise ValueError("source digest")
+    check_file(fd, path, SIZE, False)
+
+
+def send(cmd, source, *, path=None):
     with sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE) as proc:
         ready = broken = False
         try:
             ready = proc.stdout.readline() == b"READY\n"
             if ready:
+                if path is not None:
+                    verify_source(source.fileno(), path)
                 source.seek(OFFSET)
                 while data := source.read(65536):
                     proc.stdin.write(data)
@@ -280,10 +299,8 @@ def main(mode):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
         fd = src.fileno()
         fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        check_file(fd, path, SIZE, False)
-        if sha(fd, OFFSET) != PREFIX or sha(fd, SIZE) != e.LARGE:
-            raise ValueError("source digest")
-        send(cmd, src)
+        verify_source(fd, path)
+        send(cmd, src, path=path)
         print("SSH 0 verified")
 
 

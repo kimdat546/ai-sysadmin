@@ -105,6 +105,7 @@ def clock(monkeypatch):
 def test_budget():
     rest = (t.SIZE + t.OFFSET) / t.READ_RATE
     rest += (t.SIZE - t.OFFSET) * t.WRITE_DELAY / t.WRITE_BLOCK
+    rest += ((t.SIZE - t.OFFSET + t.WRITE_BATCH - 1) // t.WRITE_BATCH) * t.BATCH_REST
     assert t.TIMEOUT == 3600
     assert rest < t.TIMEOUT - 600
 
@@ -172,15 +173,18 @@ def test_thermal_stop(monkeypatch, clock):
     assert calls == [(123, t.signal.SIGKILL), (123, 0)]
 
 
-@pytest.mark.parametrize("data,phase", [(b"abc", "prefix"), (b"abcdef", "full")])
-def test_audit_recovery_failure(target, data, phase, monkeypatch, capsys, clock):
-    target.write_bytes(data)
+@pytest.fixture
+def fake_host(monkeypatch):
     monkeypatch.setattr(t, "lock_host", lambda: None)
     monkeypatch.setattr(os, "sched_setaffinity", lambda *args: None, raising=False)
     monkeypatch.setattr(os, "nice", lambda n: None)
     monkeypatch.setattr(t.resource, "setrlimit", lambda *args: None)
     monkeypatch.setattr(t.e, "sample", dict)
 
+
+@pytest.mark.parametrize("data,phase", [(b"abc", "prefix"), (b"abcdef", "full")])
+def test_audit_recovery_failure(fake_host, target, data, phase, monkeypatch, capsys, clock):
+    target.write_bytes(data)
     def idle(base, duration):
         if duration == 10:
             raise RuntimeError("host")
@@ -248,3 +252,124 @@ def test_audit_rejects_partial_suffix(target, capsys):
     with target.open("rb") as f, pytest.raises(ValueError, match="unexpected size"):
         t.verify_target(f.fileno(), 4)
     assert not capsys.readouterr().out
+
+
+def test_checkpoint_schedule(clock, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    assert t.OFFSET == 839090176 == 397410304 + 441679872
+    assert t.SIZE - t.OFFSET == 443349408
+    assert t.PREFIX == "4ef0e6017b25b1792b44bdbbf5b03a602576ba90a4710a067df11adce8ec9baa"
+    pos = t.OFFSET
+    events = []
+    pauses = []
+
+    def digest(fd, length, *, phase):
+        events.append((phase, length))
+        assert length == pos
+        assert capsys.readouterr().out == ("" if phase == "prefix" else "READY\n")
+        t.sleep(length / t.READ_RATE)
+        return t.PREFIX if phase == "prefix" else t.e.LARGE
+
+    def write(fd, data):
+        nonlocal pos
+        assert 0 < len(data) <= min(32768, (1 << 20) - (pos-t.OFFSET) % (1 << 20))
+        pos += len(data)
+        return len(data)
+
+    def sleep(seconds):
+        if 1 <= seconds < 100:
+            assert seconds == 2
+            pauses.append(pos)
+        clock.append(clock[-1] + seconds)
+
+    monkeypatch.setattr(t, "sleep", sleep)
+    monkeypatch.setattr(t, "sha", digest)
+    monkeypatch.setattr(t, "check_file", lambda fd, path, n: events.append(("stat", n)))
+    monkeypatch.setattr(t, "os", SimpleNamespace(
+        read=lambda fd, n: bytes(min(n, 23001, t.SIZE-pos)), write=write,
+        fsync=lambda fd: events.append(("sync", pos))))
+    t.append(1, 0)
+    assert events[:3] == [("stat", t.OFFSET), ("prefix", t.OFFSET), ("stat", t.OFFSET)]
+    assert events[-4:] == [("sync", t.SIZE), ("stat", t.SIZE), ("full", t.SIZE), ("stat", t.SIZE)]
+    assert pauses == list(range(t.OFFSET + 2**20, t.SIZE, 2**20)) + [t.SIZE]
+    assert clock[-1] == pytest.approx(2738.111665)
+
+
+@pytest.mark.parametrize("failure", ["extra", "short", "sync", "changed"])
+def test_append_stops(target, monkeypatch, capsys, failure):
+    r, w = os.pipe()
+    os.write(w, b"def!" if failure == "extra" else b"def")
+    os.close(w)
+    if failure == "short":
+        monkeypatch.setattr(os, "write", lambda fd, data: 1)
+    if failure == "changed":
+        target.write_bytes(b"abX")
+
+    def sync(fd):
+        assert failure == "sync"
+        raise OSError("fsync")
+
+    monkeypatch.setattr(os, "fsync", sync)
+    with target.open("a+b") as f, os.fdopen(r, "rb") as stream, pytest.raises((OSError, ValueError)):
+        t.append(f.fileno(), stream.fileno())
+    out, err = capsys.readouterr()
+    assert out == ("" if failure == "changed" else "READY\n")
+    assert "full start" not in err and "append synced" not in err
+
+
+@pytest.mark.parametrize("fault", ["heat", "probe", "timeout", "lag", "setup"])
+def test_supervisor_while_worker_paused(clock, monkeypatch, fault):
+    base = dict(ram=4100, swap=0, paging=0, pressure=1, psi=[0]*3, disk=10, load=0, temp=40)
+    calls = []
+
+    def probe():
+        calls.append("health")
+        if fault == "probe":
+            raise OSError("probe")
+        if fault == "lag":
+            t.sleep(.2)
+
+    dup2 = os.dup2
+
+    def redirect(src, dest):
+        if dest != 0:
+            return dup2(src, dest)
+        if fault == "setup":
+            raise OSError("setup")
+
+    monkeypatch.setattr(t, "TIMEOUT", 3)
+    monkeypatch.setattr(t.e, "health", probe)
+    monkeypatch.setattr(t.e, "sample", lambda: base | dict(temp=67 if fault == "heat" and clock[-1] > 2 else 40))
+    monkeypatch.setattr(os, "fork", lambda: 123)
+    monkeypatch.setattr(os, "dup2", redirect)
+    monkeypatch.setattr(os, "kill", lambda *args: calls.append(args))
+    monkeypatch.setattr(os, "waitpid", lambda pid, flags: (0, 0) if flags else calls.append((pid, flags)))
+    error = dict(timeout=TimeoutError, heat=RuntimeError, lag=RuntimeError).get(fault, OSError)
+    with pytest.raises(error):
+        t.transfer(base, -1)
+    assert calls == ([] if fault == "setup" else ["health"]) + [(123, t.signal.SIGKILL), (123, 0)]
+    assert clock[-1] < (3.05 if fault == "timeout" else 2.3)
+
+
+@pytest.mark.parametrize("mode", ["audit", "resume"])
+def test_busy_target(fake_host, target, monkeypatch, mode, capsys):
+    monkeypatch.setattr(t, "idle", lambda *args: None)
+    monkeypatch.setattr(t, "transfer", lambda *args, **kwargs: pytest.fail("busy"))
+    with target.open("rb") as locked:
+        t.fcntl.flock(locked, t.fcntl.LOCK_EX | t.fcntl.LOCK_NB)
+        with pytest.raises(BlockingIOError):
+            t.remote(mode)
+    assert not capsys.readouterr().out
+    assert target.read_bytes() == b"abc"
+
+
+def test_source_changed_at_ready(target):
+    target.write_bytes(b"abcdef")
+    script = "import sys; print('READY', flush=True); assert not sys.stdin.buffer.read()"
+    with target.open("rb") as src:
+        t.verify_source(src.fileno(), target)
+        target.write_bytes(b"abcdeX")
+        with pytest.raises(ValueError, match="source digest"):
+            t.send([sys.executable, "-c", script], src, path=target)
+        assert src.tell() == 0

@@ -91,3 +91,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## 20/12 · E480 sau lượt nối
 [Dừng nối ở 67°C, đích dở 839.090.176 byte](docs/sessions/2026-12-20-e480-resume.md). Phục hồi độc lập đạt. Chưa xác minh nội dung mới. Wrapper còn cố định offset cũ. Không dùng tệp dở, chưa chạy 1.7B.
+
+## 20/12 · E480 sau kiểm thử offline
+[Đã đổi offset và chia đợt ghi](docs/sessions/2026-12-20-e480-write.md), 535 test đạt. Chưa rõ nguyên nhân 67°C. 441.679.872 byte mới vẫn chưa xác minh. Chờ duyệt riêng để kiểm toàn phần dở, chưa chạy 1.7B.
