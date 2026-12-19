@@ -67,3 +67,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-19 — Rà vi v1 và chuẩn bị đề kín
 - Thêm trình chấm offline, test độc lập với dữ liệu kín và [bằng chứng tổng hợp](evaluations/2026-12-19-heldout.md). Sửa nguồn đối chiếu GitHub SYS-023, phân biệt ứng viên mới và mốc tham chiếu CPU.
+
+## 2026-12-19 — Diễn tập SYS-013
+- Thêm [công cụ đo mô phỏng và kiểm thử](evaluations/2026-12-19-cpu.md) cho lượt lạnh, ấm, nạp, làm nóng, thống kê độ trễ, RSS và dừng theo ngân sách giả.
