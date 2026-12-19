@@ -40,30 +40,36 @@ def test_stop(change, rss, seconds, reason):
         p.guard(base, base | change, rss, seconds)
 
 
-def test_cleanup_on_pressure(monkeypatch):
+@pytest.mark.parametrize("context,child_mib,reason", [(2048, 2, "pressure"), (512, 1999, "rss")])
+def test_cleanup_on_guard(monkeypatch, context, child_mib, reason):
     from io import BytesIO
     from unittest.mock import Mock
 
     proc = Mock(stdout=BytesIO(), stderr=BytesIO(), pid=1)
     proc.poll.return_value = None
     base = dict(pressure=1, available=5000, swap=1, load=3)
-    monkeypatch.setattr(p, "sample", Mock(side_effect=[base, base | {"pressure": 2}]))
+    monkeypatch.setattr(p, "sample", Mock(side_effect=[base, base | {"pressure": 2 if reason == "pressure" else 1}]))
     monkeypatch.setattr(p, "task_info", Mock(side_effect=[
-        p.TaskInfo(resident=1 << 20), p.TaskInfo(resident=2 << 20, threads=3)]))
+        p.TaskInfo(resident=1 << 20), p.TaskInfo(resident=child_mib << 20, threads=3)]))
     monkeypatch.setattr(p.subprocess, "Popen", Mock(return_value=proc))
     monkeypatch.setattr(p.os, "set_blocking", Mock())
     proc.stdout.fileno = proc.stderr.fileno = lambda: 1
     stats = {}
-    with pytest.raises(RuntimeError, match="pressure"):
-        p.run("test", "llama-tokenize", "hello", [], base, stats)
+    with pytest.raises(RuntimeError, match=reason):
+        p.run("test", "llama-tokenize", "hello", [], base, stats, context)
+    cmd = p.subprocess.Popen.call_args.args[0]
+    assert cmd[cmd.index("-c") + 1] == str(context)
     proc.kill.assert_called_once()
     proc.wait.assert_called_once()
-    assert stats["peak"] == 3
+    assert stats["peak"] == 1 + child_mib
+    assert stats["child"][0]["parent_rss_bytes"] == 1 << 20
+    assert stats["child"][0]["child_rss_bytes"] == child_mib << 20
     assert stats["child"][0]["threads"] == 3
     assert proc.stdout.closed and proc.stderr.closed
 
 
-def test_no_generation_on_overflow(monkeypatch, tmp_path):
+@pytest.mark.parametrize("options,size", [([], 1793), (["--diagnostic-512"], 257)])
+def test_no_generation_on_overflow(monkeypatch, tmp_path, options, size):
     import hashlib
     import sys
     from unittest.mock import Mock
@@ -72,11 +78,11 @@ def test_no_generation_on_overflow(monkeypatch, tmp_path):
     monkeypatch.setattr(p, "ROOT", tmp_path)
     monkeypatch.setattr(p, "HASHES", {})
     monkeypatch.setattr(p, "MODELS", {"tiny": ("tiny", hashlib.sha256(b"x").hexdigest())})
-    monkeypatch.setattr(sys, "argv", ["pilot", "--model", "tiny"])
+    monkeypatch.setattr(sys, "argv", ["pilot", "--model", "tiny", *options])
     monkeypatch.setattr(p, "baseline", lambda: {})
     monkeypatch.setattr(p, "sample", lambda: {})
     monkeypatch.setattr(p.time, "sleep", lambda n: None)
-    worker = Mock(return_value=json.dumps([1] * 1793))
+    worker = Mock(return_value=json.dumps([1] * size))
     monkeypatch.setattr(p, "run", worker)
     with pytest.raises(ValueError, match="context overflow"):
         p.main()
@@ -325,7 +331,8 @@ def test_invalid_index_before_lock(monkeypatch, tmp_path, value):
 
 
 @pytest.mark.parametrize("index", [None, 1, 6, 4])
-def test_public_selection(monkeypatch, tmp_path, capsys, index):
+@pytest.mark.parametrize("diagnostic", [False, True])
+def test_public_selection(monkeypatch, tmp_path, capsys, index, diagnostic):
     import hashlib
     from unittest.mock import Mock
 
@@ -339,22 +346,32 @@ def test_public_selection(monkeypatch, tmp_path, capsys, index):
     monkeypatch.setattr(p.time, "sleep", lambda n: None)
     selected = [index] if index else list(range(1, 7))
     worker = Mock(side_effect=["[1]", RuntimeError("load")] if index == 4
-                  else ["[1]", "answer"] * len(selected))
+                  else [json.dumps([0] * 256), "answer"] * len(selected))
     monkeypatch.setattr(p, "run", worker)
     argv = ["--model", "tiny"] + (["--question", str(index)] if index else [])
+    context = 512 if diagnostic else 2048
+    if diagnostic:
+        argv.append("--diagnostic-512")
     if index == 4:
         with pytest.raises(RuntimeError, match="load"):
             p.main(argv)
     else:
         p.main(argv)
     assert baseline.call_count == 2
+    for call in worker.call_args_list:
+        assert call.args[6] == context
+        if call.args[1] == "llama-completion":
+            assert call.args[3][:6] == ["-n", "96", "-b", "64", "-ub", "64"]
+            assert "--no-context-shift" in call.args[3]
     assert [call.args[2] for call in worker.call_args_list] == [
         p.frame(p.QUESTIONS[i - 1]) for i in selected for _ in range(2)]
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert rows[0]["context"] == context
+    assert all(r["context"] == context for r in rows if "question" in r)
     assert [r["index"] for r in rows if "question" in r] == selected
     if index == 4:
         assert rows[-2]["stop"] == "load" and "after" in rows[-1]
-    assert p.answered_indices(rows) == (set() if index == 4 else set(selected))
+    assert p.answered_indices(rows) == (set() if diagnostic or index == 4 else set(selected))
 
 
 def test_distinct_outputs_across_logs():
@@ -406,6 +423,7 @@ def test_child_sample(monkeypatch):
     monkeypatch.setattr(p, "DENOM", 3)
     stats, requests = exercise(monkeypatch)
     assert stats["child"] == [dict(monotonic_ns=50_000_000, load=3,
+                                  parent_rss_bytes=1 << 20, child_rss_bytes=1 << 20,
                                   cpu_ns=2916, threads=4, running=2)]
     assert requests == [60_000_000]
 

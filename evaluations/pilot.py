@@ -17,6 +17,7 @@ MODELS = {
     "1.7B": ("model.gguf", "72c5c3cb38fa32d5256e2fe30d03e7a64c6c79e668ad84057e3bd66e250b24fb"),
     "0.6B": ("small.gguf", "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"),
 }
+DIAGNOSTIC_CONTEXT = 512
 BIN = Path("/opt/homebrew/bin")
 HASHES = {
     BIN / "llama-tokenize": "04dc723de6bff0a5d23ef665d74ae2776b85410503f1d6bcfdd80e0d90978620",
@@ -47,9 +48,9 @@ def frame(question):
     )
 
 
-def count(raw):
+def count(raw, context=CONTEXT):
     ids = json.loads(raw)
-    if (type(ids) is not list or not 1 <= len(ids) <= CONTEXT - RESERVE
+    if (type(ids) is not list or not 1 <= len(ids) <= context - RESERVE
             or any(type(i) is not int or i < 0 for i in ids)):
         raise ValueError("invalid tokens or context overflow")
     return len(ids)
@@ -160,10 +161,10 @@ def _record_sample(stats, tick, polling, drained, sampled):
         raise RuntimeError("monitor lag")
 
 
-def run(model, tool, prompt, flags, base, stats):
+def run(model, tool, prompt, flags, base, stats, context=CONTEXT):
     cmd = ["/usr/bin/sandbox-exec", "-p", PROFILE, str(BIN / tool),
            "--offline", "-m", str(model), "-t", "1", "-tb", "1",
-           "-c", str(CONTEXT), "-ngl", "0", "--device", "none", "--no-escape", "-p", prompt, *flags]
+           "-c", str(context), "-ngl", "0", "--device", "none", "--no-escape", "-p", prompt, *flags]
     initial = sample()
     guard(base, initial, 0, 0)
     base["swap"] = initial["swap"]
@@ -228,6 +229,7 @@ def run(model, tool, prompt, flags, base, stats):
                 # Counts include helper threads. Live times overlap the totals.
                 stats["child"].append(dict(
                     monotonic_ns=observed, load=current["load"],
+                    parent_rss_bytes=parent_rss, child_rss_bytes=child.resident,
                     cpu_ns=(child.total_user + child.total_system) * NUMER // DENOM,
                     threads=child.threads, running=child.running,
                 ))
@@ -262,9 +264,10 @@ def run(model, tool, prompt, flags, base, stats):
 
 
 def answered_indices(rows):
-    """Count coverage across runs, including older logs without an index."""
+    """Count standard coverage across runs, including older logs without an index."""
     return {i for row in rows for i, question in enumerate(QUESTIONS, 1)
-            if row.get("question") == question and "stop" not in row
+            if row.get("context", CONTEXT) == CONTEXT
+            and row.get("question") == question and "stop" not in row
             and isinstance(row.get("answer"), str)
             and row["answer"].removesuffix("[end of text]").strip()}
 
@@ -275,13 +278,16 @@ def main(argv=None):
     indices = range(1, len(QUESTIONS) + 1)
     parser.add_argument("--question", type=int, choices=indices,
                         help="Run one public question (1-based, default all)")
+    parser.add_argument("--diagnostic-512", action="store_true",
+                        help="Use context 512 for diagnostics only, excluded from coverage")
     args = parser.parse_args(argv)
+    context = DIAGNOSTIC_CONTEXT if args.diagnostic_512 else CONTEXT
     name = args.model
     if args.question is not None:
         indices = (args.question,)
     filename, digest = MODELS[name]
     model = ROOT / filename
-    print(json.dumps(dict(model="Qwen3-" + name, sha256=digest)), flush=True)
+    print(json.dumps(dict(model="Qwen3-" + name, sha256=digest, context=context)), flush=True)
     with (ROOT / "pilot.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         baseline()
@@ -294,19 +300,20 @@ def main(argv=None):
         try:
             for index in indices:
                 question = QUESTIONS[index - 1]
-                row = dict(index=index, question=question, tokenizer={}, generation={})
+                row = dict(context=context, index=index, question=question, tokenizer={}, generation={})
                 try:
                     start = time.monotonic_ns()
                     prompt = frame(question)
                     row["frame_us"] = (time.monotonic_ns() - start) // 1000
-                    row["tokens"] = count(run(model, "llama-tokenize", prompt, ["--ids"],
-                                              base, row["tokenizer"]))
+                    raw = run(model, "llama-tokenize", prompt, ["--ids"],
+                              base, row["tokenizer"], context)
+                    row["tokens"] = count(raw, context)
                     row["answer"] = run(model, "llama-completion", prompt, [
                         "-n", "96", "-b", "64", "-ub", "64",
                         "--seed", "42", "--temp", "0", "--no-warmup", "--no-kv-offload",
                         "--no-op-offload", "--no-context-shift", "--no-conversation",
                         "--no-display-prompt", "--simple-io", "--perf",
-                    ], base, row["generation"])
+                    ], base, row["generation"], context)
                 except (RuntimeError, ValueError, OSError) as exc:
                     row["stop"] = str(exc)
                     raise
