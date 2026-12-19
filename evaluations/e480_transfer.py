@@ -129,7 +129,7 @@ def transfer(base, fd):
             os.waitpid(pid, 0)
 
 
-def remote(mode):
+def lock_host():
     cwd = Path.cwd()
     if (os.getuid() == 0 or cwd != Path.home()/"ai-sysadmin/.local/e480"
             or "ThinkPad E480" not in Path("/sys/class/dmi/id/product_version").read_text()
@@ -145,6 +145,11 @@ def remote(mode):
                         "ai-e480-*"], timeout=3).strip():
         raise RuntimeError("unit")
     report("E480 locked, no units")
+    return lock
+
+
+def remote(mode):
+    lock_host()
     if mode == "recover":
         idle(e.sample(), 10)
         return

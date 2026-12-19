@@ -86,9 +86,11 @@ def health():
     http = timed_probe(["curl", "-q", "--noproxy", "*", "-s", "-o", "/dev/null",
                             "-w", "%{http_code}", "http://127.0.0.1:8080/console/api/setup"],
                            timeout=.08)
+    if http != b"200":
+        raise RuntimeError("service")
     dns = timed_probe(["dig", "-r", "@127.0.0.1", "localhost", "A", "+tries=1"],
                           timeout=.06)
-    if http != b"200" or b"status: NOERROR" not in dns or not any(
+    if b"status: NOERROR" not in dns or not any(
             line.split()[-2:] == [b"A", b"127.0.0.1"] for line in dns.splitlines()):
         raise RuntimeError("service")
 
@@ -97,23 +99,33 @@ def sample():
     mem = {k: int(v) for k, v, *_ in map(str.split, Path("/proc/meminfo").read_text().splitlines())}
     psi = [Path("/proc/pressure", k).read_text().splitlines()[0].split()
            for k in ("cpu", "io", "memory")]
+    vm = {k: int(v) for k, v in map(str.split, Path("/proc/vmstat").read_text().splitlines())
+          if k in ("pswpin", "pswpout")}
     return dict(ram=mem["MemAvailable:"] // 1024, swap=mem["SwapTotal:"] - mem["SwapFree:"],
                 load=os.getloadavg()[0], temp=max(int(p.read_text()) for p in
                 Path("/sys/class/thermal").glob("thermal_zone*/temp")) / 1000,
                 psi=[float(row[1].split("=")[1]) for row in psi],
                 pressure=int(psi[2][-1].split("=")[1]),
-                paging=sum(int(v) for k, v in map(str.split, Path("/proc/vmstat").read_text().splitlines())
-                           if k in ("pswpin", "pswpout")),
+                paging=vm["pswpin"] + vm["pswpout"], **vm,
                 disk=os.statvfs(".").f_bavail * os.statvfs(".").f_frsize >> 30)
 
 
 def guard(base, s, gap, elapsed, peak, idle=False):
     if gap > .2 or elapsed >= 30:
         raise RuntimeError("monitor lag or timeout")
-    if (s["ram"] < (3584 if idle else 2048) or s["swap"] > base["swap"]
-            or s["paging"] != base["paging"] or s["pressure"] != base["pressure"]
-            or peak >= 2000 * 2**20):
-        raise RuntimeError("memory")
+    reasons = []
+    if s["ram"] < (3584 if idle else 2048):
+        reasons.append("MemAvailable")
+    if s["swap"] > base["swap"]:
+        reasons.append("swap_used")
+    if s["paging"] != base["paging"]:
+        reasons.append("paging")
+    if s["pressure"] != base["pressure"]:
+        reasons.append("memory_some_total")
+    if peak >= 2000 * 2**20:
+        reasons.append("peak")
+    if reasons:
+        raise RuntimeError("memory", reasons)
     cpu, io, memory = s["psi"]
     if not (cpu < 10 and io < 2 and memory == 0 and 0 < s["temp"] < (65 if idle else 75)
             and s["disk"] >= 5 and s["load"] < min(2 if idle else 4, base["load"] + 2)):

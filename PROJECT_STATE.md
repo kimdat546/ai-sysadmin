@@ -76,3 +76,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## 20/12 · E480 dừng ở bước đo nền
 [Bàn giao 02:03 ICT](docs/sessions/2026-12-20-e480-idle.md). Guard memory dừng trước 300 s, chưa truyền tiếp hoặc suy luận. 19 cặp probe đạt trước lỗi. Chưa xác định chỉ số kích hoạt. 502 test offline đạt.
+
+## 20/12 · E480 phục hồi và đạt kiểm tra nền
+[Bàn giao 02:12 ICT](docs/sessions/2026-12-20-e480-memory.md). Idle 300 s đạt, nguyên nhân cũ chưa biết. 1.7B vẫn hoãn, chưa truyền tiếp hoặc chạy model.
