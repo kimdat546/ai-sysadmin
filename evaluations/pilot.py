@@ -68,13 +68,34 @@ def kernel(name, value):
     return value
 
 
-def resident(pid):
-    # Darwin PROC_PIDTASKINFO begins with virtual and resident byte counts.
-    info = (ctypes.c_uint64 * 12)()
+def _timebase():
+    # proc_taskinfo CPU counters use Mach absolute time units on Darwin.
+    ratio = (ctypes.c_uint32 * 2)()
+    if LIB.mach_timebase_info(ratio) or not all(ratio):
+        raise RuntimeError("missing Mach timebase")
+    return tuple(ratio)
+
+
+NUMER, DENOM = _timebase() if HOST is not None else (1, 1)
+
+
+class TaskInfo(ctypes.Structure):
+    # Darwin sys/proc_info.h, PROC_PIDTASKINFO (4), 96 bytes.
+    _fields_ = [
+        ("virtual", ctypes.c_uint64), ("resident", ctypes.c_uint64),
+        ("total_user", ctypes.c_uint64), ("total_system", ctypes.c_uint64),
+        ("live_times", ctypes.c_uint64 * 2), ("policy_to_csw", ctypes.c_int32 * 9),
+        ("threads", ctypes.c_int32), ("running", ctypes.c_int32),
+        ("priority", ctypes.c_int32),
+    ]
+
+
+def task_info(pid):
+    info = TaskInfo()
     size = ctypes.sizeof(info)
-    if LIB.proc_pidinfo(pid, 4, 0, info, size) != size:
+    if LIB.proc_pidinfo(pid, 4, 0, ctypes.byref(info), size) != size:
         raise RuntimeError("missing task info")
-    return info[1] / 1048576
+    return info
 
 
 def sample():
@@ -151,7 +172,7 @@ def run(model, tool, prompt, flags, base, stats):
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     out = bytearray()
     err = bytearray()
-    stats.update(peak=0, first_ms=None)
+    stats.update(peak=0, first_ms=None, child=[])
     try:
         for stream in (proc.stdout, proc.stderr):
             os.set_blocking(stream.fileno(), False)
@@ -191,7 +212,9 @@ def run(model, tool, prompt, flags, base, stats):
                 _record_sample(stats, tick, polling, drained, None)
             # Sandbox denies fork. Sum supervisor and worker even for tokenization.
             try:
-                rss = resident(os.getpid()) + resident(proc.pid)
+                parent_rss = task_info(os.getpid()).resident
+                child = task_info(proc.pid)
+                rss = (parent_rss + child.resident) / 1048576
             except RuntimeError:
                 if proc.poll() is None:
                     raise
@@ -199,7 +222,15 @@ def run(model, tool, prompt, flags, base, stats):
                 done = True
             else:
                 stats["peak"] = max(stats["peak"], rss)
+                observed = time.monotonic_ns()
                 current = sample()
+                # At most ~301 entries per worker under the period and timeout.
+                # Counts include helper threads. Live times overlap the totals.
+                stats["child"].append(dict(
+                    monotonic_ns=observed, load=current["load"],
+                    cpu_ns=(child.total_user + child.total_system) * NUMER // DENOM,
+                    threads=child.threads, running=child.running,
+                ))
                 stats["last"] = current
                 guard(base, current, rss, (time.monotonic_ns() - start) / 1e9)
                 base["swap"] = min(base["swap"], current["swap"])

@@ -48,7 +48,8 @@ def test_cleanup_on_pressure(monkeypatch):
     proc.poll.return_value = None
     base = dict(pressure=1, available=5000, swap=1, load=3)
     monkeypatch.setattr(p, "sample", Mock(side_effect=[base, base | {"pressure": 2}]))
-    monkeypatch.setattr(p, "resident", Mock(side_effect=[1, 2]))
+    monkeypatch.setattr(p, "task_info", Mock(side_effect=[
+        p.TaskInfo(resident=1 << 20), p.TaskInfo(resident=2 << 20, threads=3)]))
     monkeypatch.setattr(p.subprocess, "Popen", Mock(return_value=proc))
     monkeypatch.setattr(p.os, "set_blocking", Mock())
     proc.stdout.fileno = proc.stderr.fileno = lambda: 1
@@ -58,6 +59,8 @@ def test_cleanup_on_pressure(monkeypatch):
     proc.kill.assert_called_once()
     proc.wait.assert_called_once()
     assert stats["peak"] == 3
+    assert stats["child"][0]["threads"] == 3
+    assert proc.stdout.closed and proc.stderr.closed
 
 
 def test_no_generation_on_overflow(monkeypatch, tmp_path):
@@ -111,7 +114,7 @@ class Clock:
 
 
 def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
-             after_return=0, exit_code=0, reason=None, race=False, drain=0, live=False, second_probe=None):
+             after_return=0, exit_code=0, reason=None, race=False, drain=0, live=False, second_probe=None, trace_ns=0):
     """Phase costs in ms, wake lateness in ns. Worker exits after one cycle by default."""
     from unittest.mock import Mock
 
@@ -119,7 +122,17 @@ def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
     clock.late = late
     clock.after_return = after_return
 
+    class Samples(list):
+        def append(self, item):
+            clock.now += trace_ns
+            super().append(item)
+
     class Stats(dict):
+        def update(self, **kwargs):
+            super().update(**kwargs)
+            if "child" in kwargs:
+                self["child"] = Samples()
+
         def __setitem__(self, key, value):
             super().__setitem__(key, value)
             if key == "sample_ms":
@@ -148,13 +161,16 @@ def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
         clock.now += drain * 1_000_000
         return b"!"
 
-    def resident(pid):
+    def task_info(pid):
         if pid == proc.pid:
             cost = second_probe if second_probe is not None and proc.poll.call_count == 2 else probes
             clock.now += round(cost * 1_000_000)
             if race:
                 raise RuntimeError("missing task info")
-        return 1
+            return p.TaskInfo(resident=1 << 20, total_user=50, total_system=20,
+                              threads=4, running=2)
+        assert pid == p.os.getpid()
+        return p.TaskInfo(resident=1 << 20, threads=99)
 
     proc.kill.side_effect = lambda: setattr(proc, "returncode", -9)
     proc.poll.side_effect = poll
@@ -162,7 +178,7 @@ def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
     proc.stderr.read.return_value = b"worker error"
     monkeypatch.setattr(p, "time", clock)
     monkeypatch.setattr(p, "sample", base.copy)
-    monkeypatch.setattr(p, "resident", resident)
+    monkeypatch.setattr(p, "task_info", task_info)
     monkeypatch.setattr(p.subprocess, "Popen", spawn)
     monkeypatch.setattr(p.os, "set_blocking", Mock())
     args = ("dummy", "dummy", "", [], base, stats)
@@ -382,3 +398,22 @@ def test_load_trace_bounded():
     assert len(trace.events) == 4096
     assert trace.events[0][-1] == 4
     assert trace.events[-1][-1] == 4099
+
+
+def test_child_sample(monkeypatch):
+    assert p.ctypes.sizeof(p.TaskInfo) == 96
+    monkeypatch.setattr(p, "NUMER", 125)
+    monkeypatch.setattr(p, "DENOM", 3)
+    stats, requests = exercise(monkeypatch)
+    assert stats["child"] == [dict(monotonic_ns=50_000_000, load=3,
+                                  cpu_ns=2916, threads=4, running=2)]
+    assert requests == [60_000_000]
+
+
+def test_child_cost_counts_toward_lag(monkeypatch):
+    stats, requests = exercise(monkeypatch, trace_ns=160_000_001,
+                               live=True, reason="monitor lag")
+    assert stats["lag_phase"] == "sample"
+    assert stats["probe_ms"] == 195.000001
+    assert len(stats["child"]) == 1
+    assert requests == []

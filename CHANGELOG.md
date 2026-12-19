@@ -125,3 +125,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · SYS-013/014 còn mở. [Rà 894 mẫu chờ Mac](docs/sessions/2026-12-20-mac-load.md) thấy một bước tăng 2,42334 khi không chạy Qwen. Chưa rõ nguyên nhân. Bỏ mốc cũ giữa các lượt là quyết định kỹ thuật theo runner. Giữ nguyên guard.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 1.7B có dấu thời gian tải](docs/sessions/2026-12-20-mac-trace.md). Dừng tokenizer câu 1 khi tải tăng 2,041 sau 427 ms từ mẫu đầu pha. 0/6 đầu ra, chưa chấm. Đã thu hồi và xác minh phục hồi.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac 1.7B đo CPU và luồng con](docs/sessions/2026-12-20-mac-task.md). Câu 1 đếm 219 token, dừng trước stdout khi RSS cộng đạt 2056,45 MiB. Đã thu hồi và phục hồi. 0/6 đầu ra, chưa chấm.
