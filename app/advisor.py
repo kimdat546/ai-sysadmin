@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.json_input import strict_json
 from app.registry import Slug, now_utc, MAX_BYTES
@@ -102,7 +102,9 @@ def _estimate(machine: Machine, job: Job):
     """Return (microunits|None, currency|None, note)."""
     cost = machine.cost
     if cost.basis == "fixed_sunk":
-        return 0, cost.currency or job.max_cost_currency, "chi phí cố định đã trả, phát sinh thêm 0 (không tính điện)"
+        if cost.currency is None:
+            return None, None, "chưa rõ đơn vị tiền của chi phí cố định"
+        return 0, cost.currency, "chi phí cố định đã trả, phát sinh thêm 0 (không tính điện)"
     if cost.basis == "metered":
         micro = -(-cost.rate_microunits_per_hour * job.minutes // 60)  # round up
         return micro, cost.currency, "tính theo giờ, làm tròn lên"
@@ -282,6 +284,29 @@ def history_job(raw):
     return expected
 
 
+class HistoryCandidate(BaseModel):
+    """Only fields needed to cross-check the stored summary."""
+    id: Slug
+    eligible: bool
+    reasons: list[str]
+
+
+class HistoryRanking(BaseModel):
+    ranking: list[Slug] = Field(max_length=200)
+    candidates: list[HistoryCandidate] = Field(min_length=1, max_length=200)
+
+
+def check_ranking(data, selected):
+    summary = HistoryRanking.model_validate(data, strict=True)
+    ranking, candidates = summary.ranking, summary.candidates
+    eligible = {c.id for c in candidates if c.eligible}
+    if (len({c.id for c in candidates}) != len(candidates)
+            or any(c.eligible != (not c.reasons) for c in candidates)
+            or len(ranking) != len(eligible) or set(ranking) != eligible
+            or (ranking[0] if ranking else None) != selected):
+        raise ValueError("inconsistent decision ranking")
+
+
 def read_history(db: Path):
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         conn.execute("BEGIN")
@@ -299,8 +324,7 @@ def read_history(db: Path):
                     or d not in ("recommend", "no_candidate") or (selected is None) != (d == "no_candidate")
                     or any(k not in data or data[k] != v for k, v in (("as_of", a), ("decision", d), ("selected", selected)))):
                 raise ValueError("invalid decision")
-            if selected is not None:
-                TypeAdapter(Slug).validate_python(selected, strict=True)
+            check_ranking(data, selected)
             rows.append({"id": i, "as_of": a, "decision": d, "selected": selected,
                          "job": history_job(data.get("job"))})
         return rows

@@ -344,3 +344,22 @@ def test_empty_now_does_not_use_wall_clock(tmp_path):
     db = tmp_path / "history.sqlite"
     assert advisor.main(["--machines", "fixtures/machines.json", "--now", "", "--history", str(db)]) == 2
     assert not db.exists()
+
+
+def test_fixed_cost_missing_currency():
+    result = recommend([machine(cost={"basis": "fixed_sunk"})], JOB, NOW)
+    row = result["candidates"][0]
+    assert result["decision"] == "no_candidate"
+    assert row["reasons"] == ["cost_unknown"]
+    assert row["cost"]["currency"] is None
+    assert row["cost"]["estimate_microunits"] is None
+
+
+@pytest.mark.parametrize("ranking", [[], ["other"], ["m1", "m1"], ["m1", "other"]])
+def test_history_rejects_conflicting_ranking(tmp_path, ranking):
+    db = tmp_path / "history.sqlite"
+    result = recommend([machine(), machine(id="other", access="deny")], JOB, NOW)
+    result["ranking"] = ranking
+    advisor.record_decision(db, result)
+    with pytest.raises(ValueError):
+        advisor.read_history(db)

@@ -1,6 +1,7 @@
 import json
 import secrets
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -44,7 +45,7 @@ def test_accumulated_limit_and_atomic_rollback(db, tmp_path):
 @pytest.mark.parametrize("corruption", ["oversize", "wrong-id", "too-many"])
 @pytest.mark.anyio
 async def test_reject_invalid_database(db, corruption, asgi_client):
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn, conn:
         payload = conn.execute("SELECT payload FROM resources WHERE id='demo-host'").fetchone()[0]
         if corruption == "oversize":
             conn.execute("UPDATE resources SET payload=? WHERE id='demo-host'", (payload + " " * 4096,))
