@@ -35,3 +35,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 ICT · SYS-013/014 còn mở. [Rà trễ Mac offline](docs/sessions/2026-12-20-mac-wait.md), tách mốc sau chờ và dừng sớm khi I/O vượt ngân sách. 139 test đạt trên từng Python 3.11–3.13. Chưa xác định nguyên nhân trễ thức, chưa thử lại model.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Mac Qwen3-1.7B dừng khi chờ](docs/sessions/2026-12-20-mac17-preflight.md) do tải tăng hơn 2. Chưa chạy model, 0/6 đầu ra, chưa chấm. Kiểm tra phục hồi đạt ngưỡng dừng.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac Qwen3-1.7B hoãn sau 900 s](docs/sessions/2026-12-20-mac17-passive.md). Cả 894 mẫu đều vượt mốc tải cũ. Chưa chạy model.
