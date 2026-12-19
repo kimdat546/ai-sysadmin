@@ -64,3 +64,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## Hiện hành 20/12 · Ca công khai riêng lẻ
 [Handoff 00:40 ICT](docs/sessions/2026-12-20-local.md). Chọn câu theo chỉ số đã qua kiểm thử offline. Guard tải dừng ca rời câu 6 trước stdout, batch đã ngừng. Truy xuất 6/6, có đầu ra 1/6 từ hai lượt cũ. Chưa chấm được từ chối, bịa giá hay hành động ở câu 6. SYS-013/014 đang làm.
+
+## Hiện hành 20/12 · ThinkPad E480
+[Handoff 01:33 ICT](docs/sessions/2026-12-20-e480.md). Quyền thử giới hạn bổ sung từ 00:50. Qwen3-0.6B Q8_0 có 6/6 đầu ra qua hai lượt, 0/6 đạt trọn tiêu chí. Hai probe dịch vụ sau chạy đạt. Chưa chọn model.

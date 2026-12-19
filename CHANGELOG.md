@@ -91,3 +91,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-20 — Chọn từng câu pilot
 - Thêm `--question` và đếm câu riêng biệt có đầu ra từ log cũ và mới. 131 kiểm thử liên quan đạt. [Ca rời câu 6](evaluations/2026-12-20-local.md) dừng vì tải, độ phủ vẫn 1/6.
+
+## 2026-12-20 — SYS-013/014 ThinkPad
+- Thêm runner Linux systemd user, kiểm thử guard, manifest CPU và [kết quả sáu câu công khai](evaluations/2026-12-20-e480.md). Ghi quyền giới hạn bổ sung. Không deploy.
