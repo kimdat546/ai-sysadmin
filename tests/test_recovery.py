@@ -90,3 +90,31 @@ def test_sqlite_backup_restore_drill(db, tmp_path):
     assert full_report(restored, load_context(context_copy, now=NOW), now=NOW) == expected
     assert import_snapshot(restored, RESOURCES, now=NOW)["unchanged"] == 2
     assert query_resources(db, "demo-host", now=NOW)[0]["status"] == "offline"
+
+
+@pytest.mark.parametrize("version", [0, 1, 2])
+def test_foreign_schema(tmp_path, version):
+    path = tmp_path / "foreign.sqlite"
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("CREATE VIEW unrelated AS SELECT 1")
+        if version:
+            conn.execute("CREATE TABLE resources (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        conn.execute(f"PRAGMA user_version={version}")
+    before = path.read_bytes()
+    with pytest.raises(ValueError):
+        import_snapshot(path, RESOURCES, now=NOW)
+    with pytest.raises(ValueError):
+        query_resources(path)
+    assert path.read_bytes() == before
+
+
+def test_partial_batch_rollback(db, tmp_path):
+    data = json.loads(RESOURCES.read_text())
+    data["resources"][0]["id"] = "demo-new"
+    data["resources"][1]["status"] = "online"
+    path = tmp_path / "batch.json"
+    path.write_text(json.dumps(data))
+    before = db.read_bytes()
+    with pytest.raises(ValueError, match="conflicting"):
+        import_snapshot(db, path, now=NOW)
+    assert db.read_bytes() == before

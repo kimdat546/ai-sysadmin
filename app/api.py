@@ -14,7 +14,10 @@ def create_app(db: Path, *, read_token: str, context_path: Path | None = None) -
             or not read_token.isascii() or not read_token.isprintable() or any(c.isspace() for c in read_token)):
         raise ValueError("explicit read token required")
     expected = ("Bearer " + read_token).encode("ascii")
-    context = load_context(context_path)
+    try:
+        context = load_context(context_path)
+    except (OSError, ValueError):
+        raise ValueError("invalid registry context") from None
 
     def authorize(authorization: list[str] | None = Header(default=None)):
         if (authorization is None or len(authorization) != 1 or len(authorization[0]) > 263

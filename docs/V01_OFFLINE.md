@@ -68,3 +68,9 @@ Hai lock cho runtime và test từ source. Chọn đúng hệ điều hành và 
     .local/check312/bin/python -m pytest -q -W error -p no:cacheprovider
 
 Giữ DB lịch sử riêng theo schema ứng dụng. Lệnh xem từ chối tóm tắt không nhất quán hoặc có trường job lạ. Không nhập DB không tin cậy. Xem [biên bản nghiệm thu](../evaluations/2026-12-19-v01-review.md) về giới hạn và mặc định chỉ dùng mô phỏng.
+
+## Điều kiện nhập registry và xuất báo cáo
+
+- Dùng thời gian UTC dạng `YYYY-MM-DDTHH:MM:SS[.ffffff]Z` hoặc đuôi `+00:00`. Phần lẻ nếu có gồm 1–6 chữ số. Registry và context từ chối epoch dạng chuỗi, `-00:00` và độ chính xác vượt microgiây. Dữ liệu cũ do ứng dụng ghi đã chuẩn hóa UTC.
+- Dùng DB riêng. Chỉ import mới tạo bảng trong DB trống v0. Đọc và nhập tiếp yêu cầu đúng câu lệnh tạo bảng v1 của ứng dụng, không thêm view, trigger, index tùy chỉnh hay bảng khác. DB tự dựng có DDL tương đương cũng có thể bị từ chối. Không tự sửa DB khi phục hồi thất bại.
+- Dùng bí danh tổng hợp cho ID, project, capability, nguồn và tham chiếu. Người chuẩn bị dữ liệu phải kiểm tra cả slug hợp lệ vì chúng được giữ trong báo cáo. Không ghi log ngoại lệ validation thô từ thư viện. CLI registry và lỗi nạp context khi tạo API trả thông báo chung. Chỉ dùng đầy đủ tên cờ CLI.

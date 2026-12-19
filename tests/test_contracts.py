@@ -140,3 +140,48 @@ def test_mcp_allowlist():
             adapter.call(name, args)
     with pytest.raises(ValueError, match="duplicate JSON key"):
         MockStatusAdapter(json.dumps(MOCK)[:-1] + ',"execution_enabled":false}')
+
+
+@pytest.mark.parametrize("group,key,value", [
+    ("quotas", "unit", None), ("quotas", "used", False),
+    ("costs", "currency", None), ("costs", "estimated_microunits", 2**63),
+    ("costs", "period_start", "0"), ("costs", "period_end", "1738368000"),
+    ("costs", "credit_expires_at", "0"), ("permissions", "observed_at", "0"),
+])
+def test_context_boundaries(tmp_path, group, key, value):
+    data = json.loads(FIXTURE.read_text())
+    data[group][0][key] = value
+    path = tmp_path / "context.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        load_context(path, now=NOW)
+
+
+def test_context_error_privacy(db, tmp_path, capsys):
+    path = tmp_path / "context.json"
+    path.write_text('{"costs":[{"id":"private@example.invalid"}]}')
+    with pytest.raises(ValueError) as exc:
+        create_app(db, read_token=TOKEN, context_path=path)
+    assert "private@" not in str(exc.value)
+    assert main(["--db", str(db), "--context", str(path), "report"]) == 2
+    assert json.loads(capsys.readouterr().out) == {"error": "invalid_snapshot_or_database"}
+
+
+def test_report_provenance(db):
+    result = full_report(db, load_context(FIXTURE, now=NOW), now=NOW)
+    finance = result["financial_observations"]
+    assert result["as_of"] == finance["as_of"] == result["policy"]["as_of"] == NOW.isoformat()
+    for rows in (result["resources"], finance["costs"], finance["quotas"], result["policy"]["permissions"]):
+        assert rows
+        for row in rows:
+            assert row["source"] == "fixture" and row["source_ref"].startswith("synthetic-")
+            assert row["observed_at"] == "2025-01-01T00:00:00Z" and row["freshness"] == "fresh"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("service", "other"), ("credit_reserve_microusd", True),
+    ("credit_balance_microusd", 0.0), ("execution_enabled", None),
+])
+def test_mock_types(field, value):
+    with pytest.raises(ValueError):
+        MockStatusAdapter(json.dumps({**MOCK, field: value}))

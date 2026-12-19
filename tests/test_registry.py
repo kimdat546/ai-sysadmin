@@ -109,3 +109,51 @@ def test_duplicate_key(db, tmp_path):
     path.write_text('{"resources": [], "resources": []}')
     with pytest.raises(ValueError, match="duplicate JSON key"):
         import_snapshot(db, path, now=NOW)
+
+
+@pytest.mark.parametrize("stamp", ["0", "2025-01-01T00:00:00.0000009Z", "2025-01-01T00:00:00-00:00"])
+def test_ambiguous_timestamp(tmp_path, stamp):
+    with pytest.raises(ValueError):
+        import_snapshot(tmp_path / "new.sqlite", changed(tmp_path, observed_at=stamp), now=NOW)
+
+
+def test_private_argument(capsys):
+    with pytest.raises(SystemExit) as error:
+        main(["--db", "unused", "private@example.invalid"])
+    assert error.value.code == 2
+    assert "private@" not in capsys.readouterr().err
+
+
+@pytest.mark.anyio
+async def test_read_surface(db, asgi_client, capsys):
+    before = db.read_bytes()
+    api = create_app(db, read_token=TOKEN)
+    assert len(api.routes) == 7
+    assert all(route.methods == {"GET"} for route in api.routes)
+    async with asgi_client(api, headers=HEADERS) as client:
+        for path in ("/health", "/resources", "/resources/demo-host", "/capabilities",
+                     "/costs", "/policies", "/report"):
+            for method in ("POST", "PUT", "PATCH", "DELETE"):
+                assert (await client.request(method, path)).status_code == 405
+            command = ["get", "demo-host"] if path.endswith("demo-host") else [
+                "list" if path == "/resources" else path[1:]]
+            assert main(["--db", str(db), *command]) == 0
+            json.loads(capsys.readouterr().out)
+    assert db.read_bytes() == before
+
+
+def test_missing_is_not_null(db, tmp_path):
+    data = json.loads(FIXTURE.read_text())
+    del data["resources"][1]["ram_available_mib"]
+    path = tmp_path / "missing.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="ram_available_mib"):
+        import_snapshot(db, path, now=NOW)
+    assert query_resources(db, "demo-provider", now=NOW)[0]["ram_available_mib"] is None
+
+
+def test_microsecond_roundtrip(db, tmp_path):
+    path = changed(tmp_path, observed_at="2025-01-01T00:00:00.000001+00:00")
+    assert import_snapshot(db, path, now=NOW)["updated"] == 1
+    assert import_snapshot(db, path, now=NOW)["unchanged"] == 2
+    assert query_resources(db, "demo-host", now=NOW)[0]["observed_at"] == "2025-01-01T00:00:00.000001Z"

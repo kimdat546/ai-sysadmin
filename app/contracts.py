@@ -1,12 +1,12 @@
 """Strict offline observations; none of these records grants authority."""
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.json_input import strict_json
-from app.registry import MAX_BYTES, Slug, now_utc, query_resources, report
+from app.registry import MAX_BYTES, Slug, UtcTimestamp, now_utc, query_resources, report
 
 Amount = Annotated[int, Field(ge=0, le=2**63 - 1)]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
@@ -20,26 +20,14 @@ class Observation(Strict):
     id: Slug
     source: Literal["fixture", "sanitized-export"]
     source_ref: Slug
-    observed_at: datetime
-
-    @field_validator("observed_at")
-    @classmethod
-    def utc(cls, value):
-        if value.utcoffset() != timedelta(0):
-            raise ValueError("UTC required")
-        return value.astimezone(timezone.utc)
+    observed_at: UtcTimestamp
 
 
 class PeriodObservation(Observation):
     provider: Slug
     project: Slug | None
-    period_start: datetime
-    period_end: datetime
-
-    @field_validator("period_start", "period_end")
-    @classmethod
-    def period_utc(cls, value):
-        return Observation.utc(value)
+    period_start: UtcTimestamp
+    period_end: UtcTimestamp
 
     @model_validator(mode="after")
     def period_order(self):
@@ -55,12 +43,7 @@ class Cost(PeriodObservation):
     accrued_microunits: Amount | None
     estimated_microunits: Amount | None
     credit_microunits: Amount | None
-    credit_expires_at: datetime | None
-
-    @field_validator("credit_expires_at")
-    @classmethod
-    def expiry_utc(cls, value):
-        return Observation.utc(value) if value is not None else None
+    credit_expires_at: UtcTimestamp | None
 
 
 class Quota(PeriodObservation):

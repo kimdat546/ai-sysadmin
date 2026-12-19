@@ -1,13 +1,14 @@
 """Offline registry; no network clients or host execution."""
 import argparse
 import json
+import re
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from app.json_input import strict_json
 
@@ -17,6 +18,20 @@ MAX_BYTES = 1_000_000
 MAX_RESOURCES = 1000
 MAX_PAYLOAD_BYTES = 4096
 SCHEMA_VERSION = 1
+REGISTRY_SQL = "CREATE TABLE resources (id TEXT PRIMARY KEY, payload TEXT NOT NULL)"
+
+
+def _utc_timestamp(value):
+    if isinstance(value, str) and re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|\+00:00)", value
+    ):
+        value = datetime.fromisoformat(value)
+    if not isinstance(value, datetime) or value.utcoffset() != timedelta(0):
+        raise ValueError("explicit UTC timestamp required")
+    return value.astimezone(timezone.utc)
+
+
+UtcTimestamp = Annotated[datetime, BeforeValidator(_utc_timestamp)]
 
 
 class Resource(BaseModel):
@@ -25,19 +40,12 @@ class Resource(BaseModel):
     type: Literal["host", "service", "provider", "model"]
     source: Literal["fixture", "sanitized-export"]
     source_ref: Slug
-    observed_at: datetime
+    observed_at: UtcTimestamp
     status: Literal["online", "offline", "unknown"]
     capabilities: tuple[Slug, ...] = Field(max_length=32)
     cpu_threads: Count | None
     ram_total_mib: Count | None
     ram_available_mib: Count | None
-
-    @field_validator("observed_at")
-    @classmethod
-    def utc_only(cls, value: datetime) -> datetime:
-        if value.utcoffset() != timedelta(0):
-            raise ValueError("UTC timestamp required")
-        return value.astimezone(timezone.utc)
 
     @model_validator(mode="after")
     def capacity_check(self):
@@ -72,8 +80,14 @@ def read_snapshot(path: Path, *, now=None):
     return snapshot.resources
 
 
-def _version(conn):
-    return conn.execute("PRAGMA user_version").fetchone()[0]
+def _check_schema(conn, *, initialize=False):
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    objects = conn.execute("SELECT sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT 2").fetchall()
+    if initialize and version == 0 and not objects:
+        conn.execute(REGISTRY_SQL)
+        conn.execute("PRAGMA user_version=1")
+    elif version != SCHEMA_VERSION or objects != [(REGISTRY_SQL,)]:
+        raise ValueError("unsupported database schema")
 
 
 def _check_registry_size(conn):
@@ -100,14 +114,7 @@ def import_snapshot(db: Path, snapshot: Path, *, now=None):
     counts = {"inserted": 0, "updated": 0, "unchanged": 0}
     with closing(sqlite3.connect(db)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        version = _version(conn)
-        if version == 0:
-            if conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchone():
-                raise ValueError("unrecognized database")
-            conn.execute("CREATE TABLE resources (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
-            conn.execute("PRAGMA user_version=1")
-        elif version != SCHEMA_VERSION:
-            raise ValueError("unsupported database schema")
+        _check_schema(conn, initialize=True)
         _check_registry_size(conn)
         for resource in resources:
             row = conn.execute("SELECT " + PAYLOAD_SELECT + " FROM resources WHERE id=?",
@@ -129,9 +136,8 @@ def import_snapshot(db: Path, snapshot: Path, *, now=None):
 def query_resources(db: Path, resource_id=None, *, now=None):
     current = now if now is not None else now_utc()
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-        if _version(conn) != SCHEMA_VERSION:
-            raise ValueError("unsupported database schema")
         conn.execute("BEGIN")
+        _check_schema(conn)
         _check_registry_size(conn)
         select = "SELECT id, " + PAYLOAD_SELECT + " FROM resources"
         rows = (conn.execute(select + " ORDER BY id", (MAX_PAYLOAD_BYTES,)) if resource_id is None
@@ -153,8 +159,13 @@ def report(db: Path, *, now=None):
             "billing": None, "execution_enabled": False}
 
 
+class RegistryParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, "Invalid registry arguments. Use --help.\n")
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="AI-001 offline registry")
+    parser = RegistryParser(allow_abbrev=False, description="AI-001 offline registry")
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--context", type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
