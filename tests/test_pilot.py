@@ -92,30 +92,38 @@ class Clock:
     def __init__(self):
         self.now = 0
         self.late = 0
+        self.after_return = 0
         self.requests = []
 
     def monotonic_ns(self):
-        return self.now
+        stamp = self.now
+        if self.requests:
+            self.now += self.after_return
+            self.after_return = 0
+        return stamp
 
     def sleep(self, seconds):
         requested = round(seconds * 1e9)
         self.requests.append(requested)
+        if self.late is None:
+            raise RuntimeError("wait failed")
         self.now += requested + self.late
 
 
 def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
-             exit_code=0, reason=None, race=False, drain=0, live=False, second_probe=None):
+             after_return=0, exit_code=0, reason=None, race=False, drain=0, live=False, second_probe=None):
     """Phase costs in ms, wake lateness in ns. Worker exits after one cycle by default."""
     from unittest.mock import Mock
 
     clock = Clock()
     clock.late = late
+    clock.after_return = after_return
 
     class Stats(dict):
         def __setitem__(self, key, value):
             super().__setitem__(key, value)
             if key == "sample_ms":
-                clock.now += overhead * 1_000_000
+                clock.now += round(overhead * 1_000_000)
 
     stats = Stats()
     base = dict(pressure=1, available=5000, swap=1, load=3)
@@ -133,7 +141,9 @@ def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
 
     def read():
         if proc.stdout.read.call_count == 1:
-            clock.now += io * 1_000_000
+            if io is None:
+                raise RuntimeError("read failed")
+            clock.now += round(io * 1_000_000)
             return b"ok"
         clock.now += drain * 1_000_000
         return b"!"
@@ -141,7 +151,7 @@ def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
     def resident(pid):
         if pid == proc.pid:
             cost = second_probe if second_probe is not None and proc.poll.call_count == 2 else probes
-            clock.now += cost * 1_000_000
+            clock.now += round(cost * 1_000_000)
             if race:
                 raise RuntimeError("missing task info")
         return 1
@@ -171,6 +181,48 @@ def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
     proc.stdout.close.assert_called_once()
     proc.stderr.close.assert_called_once()
     return stats, clock.requests
+
+
+def test_mac_interval(monkeypatch):
+    stats, requests = exercise(monkeypatch, io=0.046, probes=0.101459, overhead=0.001208,
+                               late=129_564_917, live=True, reason="monitor lag")
+    assert requests == [99_851_333]
+    assert stats["gap_ms"] == 229.564917
+    assert stats["wait_ms"] == 229.41625
+    assert stats["wake_late_ms"] == 129.564917
+
+
+@pytest.mark.parametrize("extra", [-1, 0, 1])
+def test_delay_after_wait(monkeypatch, extra):
+    failed = extra > 0
+    stats, requests = exercise(monkeypatch, after_return=100_000_000 + extra,
+                               live=failed, reason="monitor lag" if failed else None)
+    assert requests == [60_000_000]
+    assert stats["wait_ms"] == 60
+    assert stats["after_wait_ms"] == stats["wake_late_ms"] == (100_000_000 + extra) / 1e6
+    assert stats["gap_ms"] == (200_000_000 + extra) / 1e6
+
+
+def test_wait_error(monkeypatch):
+    exercise(monkeypatch, late=None, live=True, reason="wait failed")
+
+
+def test_read_error(monkeypatch):
+    exercise(monkeypatch, io=None, live=True, reason="read failed")
+
+
+def test_io_at_limit_still_probes(monkeypatch):
+    stats, requests = exercise(monkeypatch, io=200, probes=0)
+    assert not requests and stats["peak"] == 2
+    assert stats["gap_ms"] == 200
+    assert stats["wait_ms"] is stats["after_wait_ms"] is None
+
+
+def test_io_overrun_stops_before_probe(monkeypatch):
+    stats, requests = exercise(monkeypatch, io=200.000001, live=True, reason="monitor lag")
+    assert not requests and stats["peak"] == 0
+    assert stats["sample_ms"] == 200.000001
+    assert stats["probe_ms"] is None
 
 
 def test_skip_zero_sleep(monkeypatch):
@@ -243,6 +295,7 @@ def test_second_sample_lag_has_no_stale_sleep(monkeypatch):
     assert requests == [60_000_000]
     assert stats["lag_phase"] == "sample"
     assert stats["sample_ms"] == 205
+    assert "wait_ms" not in stats and "after_wait_ms" not in stats
     assert "sleep_ms" not in stats and "gap_ms" not in stats
 
 

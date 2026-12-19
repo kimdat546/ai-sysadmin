@@ -124,6 +124,21 @@ PERIOD_NS = 100_000_000
 LAG_NS = 200_000_000
 
 
+def _record_sample(stats, tick, polling, drained, sampled):
+    end = drained if sampled is None else sampled
+    stats["loop_ms"] = (polling - tick) / 1e6
+    stats["io_ms"] = (drained - polling) / 1e6
+    stats["probe_ms"] = None if sampled is None else (sampled - drained) / 1e6
+    stats["sample_ms"] = (end - tick) / 1e6
+    if end - tick > LAG_NS:
+        # This sample never reached the wait. Remove the previous interval.
+        for key in ("gap_ms", "before_sleep_ms", "sleep_ms", "wake_late_ms",
+                    "wait_ms", "after_wait_ms"):
+            stats.pop(key, None)
+        stats["lag_phase"] = "sample"
+        raise RuntimeError("monitor lag")
+
+
 def run(model, tool, prompt, flags, base, stats):
     cmd = ["/usr/bin/sandbox-exec", "-p", PROFILE, str(BIN / tool),
            "--offline", "-m", str(model), "-t", "1", "-tb", "1",
@@ -151,6 +166,8 @@ def run(model, tool, prompt, flags, base, stats):
                 stats["gap_ms"] = gap / 1e6
                 stats["before_sleep_ms"] = (ready - sampled) / 1e6
                 stats["sleep_ms"] = requested / 1e6
+                stats["wait_ms"] = (returned - ready) / 1e6 if requested else None
+                stats["after_wait_ms"] = (tick - returned) / 1e6 if requested else None
                 stats["wake_late_ms"] = (tick - ready - requested) / 1e6 if requested else None
             if gap > LAG_NS:
                 stats["lag_phase"] = "startup" if previous is None else "interval"
@@ -170,6 +187,8 @@ def run(model, tool, prompt, flags, base, stats):
                     stats["lag_phase"] = "drain"
                     raise RuntimeError("monitor lag")
                 break
+            if drained - tick > LAG_NS:
+                _record_sample(stats, tick, polling, drained, None)
             # Sandbox denies fork. Sum supervisor and worker even for tokenization.
             try:
                 rss = resident(os.getpid()) + resident(proc.pid)
@@ -185,21 +204,14 @@ def run(model, tool, prompt, flags, base, stats):
                 guard(base, current, rss, (time.monotonic_ns() - start) / 1e9)
                 base["swap"] = min(base["swap"], current["swap"])
             sampled = time.monotonic_ns()
-            stats["loop_ms"] = (polling - tick) / 1e6
-            stats["io_ms"] = (drained - polling) / 1e6
-            stats["probe_ms"] = (sampled - drained) / 1e6
-            stats["sample_ms"] = (sampled - tick) / 1e6
-            if sampled - tick > LAG_NS:
-                # No sleep or next tick for this sample. Discard the prior interval.
-                for key in ("gap_ms", "before_sleep_ms", "sleep_ms", "wake_late_ms"):
-                    stats.pop(key, None)
-                stats["lag_phase"] = "sample"
-                raise RuntimeError("monitor lag")
+            _record_sample(stats, tick, polling, drained, sampled)
             # Charge bookkeeping to this same tick. Even sleep(0) can yield.
             ready = time.monotonic_ns()
             requested = 0 if done else max(0, PERIOD_NS - (ready - tick))
             if requested:
                 time.sleep(requested / 1e9)
+                # Diagnostic only. The next tick still measures the entire interval.
+                returned = time.monotonic_ns()
     finally:
         if proc.poll() is None:
             proc.kill()
