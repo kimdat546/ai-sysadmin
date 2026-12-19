@@ -73,12 +73,20 @@ def verify_runtime():
 
 
 
+def timed_probe(args, timeout):
+    start = monotonic()
+    try:
+        return sp.check_output(args, timeout=timeout)
+    finally:
+        print(args[0], round((monotonic()-start)*1000, 2), "ms", file=sys.stderr, flush=True)
+
+
 def health():
     # Public status only. Discard HTTP body, locally answered DNS name.
-    http = sp.check_output(["curl", "-q", "--noproxy", "*", "-s", "-o", "/dev/null",
+    http = timed_probe(["curl", "-q", "--noproxy", "*", "-s", "-o", "/dev/null",
                             "-w", "%{http_code}", "http://127.0.0.1:8080/console/api/setup"],
                            timeout=.08)
-    dns = sp.check_output(["dig", "-r", "@127.0.0.1", "localhost", "A", "+tries=1"],
+    dns = timed_probe(["dig", "-r", "@127.0.0.1", "localhost", "A", "+tries=1"],
                           timeout=.06)
     if http != b"200" or b"status: NOERROR" not in dns or not any(
             line.split()[-2:] == [b"A", b"127.0.0.1"] for line in dns.splitlines()):

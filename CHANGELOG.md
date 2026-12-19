@@ -100,3 +100,4 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-20 · SYS-013/014
 - Rà biến thể tiếng Việt và giới hạn nguyên văn. Tách đường chạy 1.7B, kiểm tra tệp dở và tín hiệu worker giả. [Hoãn trước suy luận do timeout DNS](evaluations/2026-12-20-e480-17.md).
+- Thêm wrapper nối tệp có kiểm tra SSH và thời gian probe. [Dừng ở bước đo nền do guard bộ nhớ](docs/sessions/2026-12-20-e480-idle.md), chưa ghi thêm dữ liệu.

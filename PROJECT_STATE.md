@@ -73,3 +73,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## Hiện hành 20/12 · Hoãn 1.7B trên E480
 [Bàn giao](docs/sessions/2026-12-20-e480-17.md). DNS vượt 60 ms khi chuyển, giữ tệp dở, chưa suy luận. Hai probe phục hồi đạt, 0 unit. 488 test offline đạt. Điểm 0.6B giữ nguyên.
+
+## 20/12 · E480 dừng ở bước đo nền
+[Bàn giao 02:03 ICT](docs/sessions/2026-12-20-e480-idle.md). Guard memory dừng trước 300 s, chưa truyền tiếp hoặc suy luận. 19 cặp probe đạt trước lỗi. Chưa xác định chỉ số kích hoạt. 502 test offline đạt.
