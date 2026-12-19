@@ -58,3 +58,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-19 — V0.2 offline
 - Thêm CLI báo cáo tiếng Việt cho heartbeat, chi phí và hạn mức tổng hợp. Tái sử dụng hợp đồng V0.1, giữ nguyên registry và SQLite. [44 ca mới và 173 ca hồi quy](evaluations/2026-12-19-v02-offline.md).
+
+## 2026-12-19 — Review V0.2 offline
+- Siết nguồn máy, định danh phí và phạm vi quota/credit trong fixture monitor. Thêm [đặc tả và mô phỏng MCP](docs/SYS-023.md) trong test. Không đổi allowlist. [Bằng chứng](evaluations/2026-12-19-v02-offline.md).

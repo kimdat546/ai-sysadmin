@@ -13,8 +13,8 @@ DONE ở V0.1 chỉ ghi nhận nghiệm thu kỹ thuật offline theo ủy quy�
 | SYS-008 | Existing MCP adapter | mock + read-only contract, no new transport unless justified | DONE — Mock chỉ đọc, chưa tích hợp live ([ma trận](evaluations/2026-12-19-v01-review.md)) |
 | SYS-009 | Tests | schema, stale, permission, unknown, regression; recorded result | DONE — 173 test mỗi runtime macOS 3.11–3.13 từ source và wheel ([ma trận](evaluations/2026-12-19-v01-review.md)) |
 | SYS-010 | Status report | sanitized report with source and timestamp | DONE — Nguồn, thời điểm và privacy trên fixture sạch ([ma trận](evaluations/2026-12-19-v01-review.md)) |
-| SYS-011 | Local collector & heartbeat | measured overhead; approved host; stale/offline | IN PROGRESS — CLI fixture đạt, chờ máy được duyệt và đo overhead |
-| SYS-012 | Cost tracker & dashboard | manual snapshots + authorized providers; quota units | IN PROGRESS — báo cáo snapshot đạt, chờ nguồn billing và quota được duyệt |
+| SYS-011 | Local collector & heartbeat | measured overhead; approved host; stale/offline | IN PROGRESS — Đã rà nguồn và tín hiệu mô phỏng, chờ máy được duyệt và đo overhead |
+| SYS-012 | Cost tracker & dashboard | manual snapshots + authorized providers; quota units | IN PROGRESS — Đã rà định danh khoản và phạm vi quỹ offline, chờ nguồn billing và quota được duyệt |
 | SYS-013 | V0.3 CPU model benchmark | peak RSS, latency, quality; no disruption | TODO |
 | SYS-014 | Advisor & RAG | grounded Vietnamese, constrained tools, abstain | TODO |
 | SYS-015 | Incident engine | rule baseline and labeled fixture metrics | TODO |
@@ -25,5 +25,5 @@ DONE ở V0.1 chỉ ghi nhận nghiệm thu kỹ thuật offline theo ủy quy�
 | SYS-020 | V1.0 release | E2E, restore/rollback, docs and owner signoff | TODO |
 | SYS-021 | Resource Matching và Simulation Mode | CLI tiếng Việt giải thích RAM, thời lượng, quyền, nguồn, độ mới và phí phát sinh, từ chối khi thiếu bằng chứng | DONE — Đạt với mặc định mô phỏng, loại khi thiếu tiền tệ ([ma trận](evaluations/2026-12-19-v01-review.md)) |
 | SYS-022 | Decision History | SQLite riêng, ghi tùy chọn cả khi không chọn được máy, xem chỉ đọc | DONE — Ghi riêng, đọc tương thích và kiểm tra thứ hạng với tập máy đủ điều kiện ([ma trận](evaluations/2026-12-19-v01-review.md)) |
-| SYS-023 | Tích hợp MCP của Infrastructure | Xác minh schema, nguồn, freshness và quyền đọc trước tích hợp | BLOCKED — chờ gate live |
+| SYS-023 | Tích hợp MCP của Infrastructure | Xác minh schema, nguồn, freshness và quyền đọc trước tích hợp | BLOCKED — có [fixture và test đề xuất](docs/SYS-023.md), chờ hợp đồng và quyền live |
 Mỗi ticket triển khai live phải ghi rõ prerequisite từ infrastructure; có thể làm offline trước. Khi thêm scope tạo ID mới, không tái sử dụng ID.

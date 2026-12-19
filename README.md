@@ -37,7 +37,11 @@ CLI chỉ đọc một lô tổng hợp trong bộ nhớ. Tối đa 1 MB và 1.0
 
 - Mỗi máy lấy sự kiện mới nhất theo thời điểm quan sát. Trong 15 phút kể cả đúng ngưỡng, heartbeat còn mới, disconnected là bằng chứng mô phỏng mất kết nối. Sau đó cả hai quá hạn. Thiếu mẫu là chưa biết.
 - Trong từng danh sách, cùng ID và thời điểm phải giống hệt sau chuẩn hóa. Mẫu cũ đến muộn không ghi đè. ID tài chính đại diện một dòng ổn định trong một kỳ. Đổi kỳ hoặc phạm vi phải đổi ID.
-- Chỉ khai báo các dòng độc lập có thể cộng trong cùng source_ref. Tách các quỹ hạn mức riêng bằng source_ref khác nhau. Không nhập đồng thời tổng và chi tiết. Nhóm theo nguồn, nhà cung cấp, dự án, hai mốc kỳ, thời điểm quan sát và loại phí/tiền tệ hoặc đơn vị hạn mức. Dự án hoặc loại phí chưa rõ thì hiển thị riêng.
+- Mỗi máy giữ một source_ref trong lô. Dùng giờ lấy mẫu, không dùng giờ nhận. Không suy ra mất kết nối từ mẫu cũ.
+- Fixture monitor mới bắt buộc kind=detail, charge_ref và credit_scope (có thể null) cho phí, pool_ref cho quota. Mỗi charge_ref hoặc pool_ref định danh duy nhất một khoản hoặc quỹ trong kỳ trên toàn lô, gắn với một ID. Mỗi credit_scope khác null chỉ thuộc một dòng phí. Thiếu phạm vi thì số credit chưa biết. Fixture monitor cũ cần bổ sung trường. Hợp đồng context V0.1 giữ nguyên.
+- Chỉ cộng chi tiết độc lập cùng nguồn, nhà cung cấp, dự án, kỳ, giờ lấy mẫu, loại phí và tiền tệ. Dự án hoặc loại phí chưa rõ thì hiển thị riêng. Mỗi quỹ quota báo riêng. Quá hạn hoặc hết kỳ thì hạn mức còn lại chưa biết.
 - Một micro bằng một phần triệu đơn vị tiền. Từng cột cộng riêng, bất kỳ null nào khiến tổng cột chưa biết. Credit theo từng dòng, không trừ vào hóa đơn. Hạn mức còn lại âm biểu thị vượt mức tại thời điểm chụp. Kỳ kết thúc và credit hết hạn ngay tại mốc cuối. Dữ liệu tài chính quá 24 giờ được gắn nhãn quá hạn theo V0.1. Báo cáo không xác nhận số dư khả dụng hoặc quyền chi tiêu.
 
 [Bằng chứng và giới hạn](evaluations/2026-12-19-v02-offline.md)
+
+[Đề xuất MCP offline và điều kiện tích hợp](docs/SYS-023.md)

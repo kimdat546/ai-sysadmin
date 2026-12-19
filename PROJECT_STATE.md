@@ -12,7 +12,7 @@ Ngày 2026-12-19. V0.1 đạt nghiệm thu kỹ thuật offline; prototype 0.1.0
 ## Tiếp theo
 1. Review PR #1 (INIT checkpoint) trước; nhánh feat/v01-offline-registry kế thừa checkpoint 12a2e023, không tự merge.
 2. Trước release kiểm tra target còn thiếu và đánh giá phụ thuộc, quyền riêng tư và tương thích. Chưa mở listener hay kết nối MCP live.
-3. Review SYS-011/012 offline. SYS-023 chờ gate Infrastructure.
+3. Đối chiếu các điều kiện SYS-011/012/023 với Infrastructure trước tích hợp.
 ## Blocker
 Live telemetry, RAM khả dụng, thông tin Xeon, billing/quota, quyền kết nối và thực thi chưa đầy đủ; xem infrastructure mới nhất. Các blocker chỉ ngăn việc live tương ứng, không ngăn thiết kế/fixture offline. Không có số liệu benchmark.
 ## Handoff
@@ -29,5 +29,8 @@ Live telemetry, RAM khả dụng, thông tin Xeon, billing/quota, quyền kết 
 ## Checkpoint 19/12 · V0.1 offline đạt kỹ thuật
 [Ma trận](evaluations/2026-12-19-v01-review.md) và [handoff](docs/sessions/2026-12-19-v01-final.md) thay thế các trạng thái chờ review kỹ thuật V0.1 bên trên. dbd7550 đạt 173/173 từ source và wheel trên từng runtime macOS arm64 3.11–3.13. SYS-001–010 và SYS-021/022 DONE offline. Chủ nghiệm thu cuối V1.0. Chưa release. V0.2 live bị chặn.
 
-## Checkpoint hiện hành 19/12 · V0.2 offline
+## Checkpoint 19/12 · V0.2 offline
 Từ b244685, c877927 đạt 217 kiểm thử mỗi runtime 3.11–3.13 từ source. SYS-011/012 đang triển khai, đã có CLI fixture. [Bằng chứng](evaluations/2026-12-19-v02-offline.md) và [handoff](docs/sessions/2026-12-19-v02-offline.md). SYS-023 và V0.2 live vẫn bị chặn.
+
+## Checkpoint hiện hành 19/12 · review V0.2 offline
+a86ddce đạt 268/268 mỗi bản Python 3.11–3.13. Đã rà SYS-011/012 offline, còn chờ máy, đo overhead và nguồn billing. SYS-023 chỉ có thử nghiệm hợp đồng đề xuất. V0.2 live vẫn bị chặn. [Handoff mới nhất](docs/sessions/2026-12-19-v02-review.md).
