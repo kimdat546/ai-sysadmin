@@ -1,5 +1,5 @@
 # Project state
-Ngày 2026-12-19. Giai đoạn Sprint 0 review song song V0.1 offline development; prototype 0.1.0.dev0, chưa release/deploy.
+Ngày 2026-12-19. V0.1 đạt nghiệm thu kỹ thuật offline; prototype 0.1.0.dev0, chưa release/deploy.
 ## Trạng thái và bằng chứng
 - Chủ sở hữu đã tạo kimdat546/ai-sysadmin; connector đọc metadata xác nhận repo trống, có quyền push; commit README đầu tiên f9276a2ac2089e221d0b763a3bbbd8b643251d71. Bộ hồ sơ bootstrap đã được commit vào main tại 24fa73a05628b2cf249e038b5ed58c3fbcdffbfc. Đã đọc lại thành công đủ 17 tài liệu từ main qua GitHub connector (TRAINING.md thành công ở lần đọc lại). Phiên INIT mới ngày 2026-12-18 đã đọc đủ 17/17 tài liệu tại HEAD b1095dda0c20c265338bed8e278f038c24078e94, xác minh 3 commit và không có PR mở lúc bắt đầu. Khôi phục được mục tiêu, quyết định, giai đoạn, blocker và việc kế tiếp từ GitHub. SYS-000 đạt kiểm thử phục hồi chức năng; chưa kiểm thử trong môi trường cách ly tuyệt đối khỏi context của Project hoặc trên nhà cung cấp AI khác.
 - Quyết định lưu long context bằng GitHub được chấp thuận qua yêu cầu INIT. Các spec/stack/benchmark/timeline trong repo là đề xuất có thể điều chỉnh; không coi mọi chi tiết đã được duyệt.
@@ -11,8 +11,8 @@ Ngày 2026-12-19. Giai đoạn Sprint 0 review song song V0.1 offline developmen
 - Phiên chọn máy trên feat/v01-machine-advisor-cli bổ sung mô phỏng offline và lịch sử tùy chọn. Xem [handoff advisor và bằng chứng](docs/sessions/2026-12-19-v01-advisor.md) và [ADR-0003 đã duyệt](docs/decisions/ADR-0003-machine-advisor.md). SYS-021/022 chờ review. MCP là kênh tương lai, SYS-023 chờ gate. Chỉ đối chiếu bản Infrastructure cục bộ origin/main e1efda0, không xác minh live. Commit 4757f03 đạt 114 test (78 hồi quy và 36 advisor).
 ## Tiếp theo
 1. Review PR #1 (INIT checkpoint) trước; nhánh feat/v01-offline-registry kế thừa checkpoint 12a2e023, không tự merge.
-2. Hoàn tất review kỹ thuật SYS-004–008 và SYS-010 theo ma trận, đối chiếu quyền riêng tư và giới hạn bản phát hành.
-3. Review hardening và acceptance matrix; xác minh lock trên các runtime còn thiếu và compatibility/security review; malformed/deep JSON và synthetic backup/restore đã PASS. Không mở listener hoặc tích hợp MCP live khi chưa có gate. V0.2 live vẫn bị chặn.
+2. Trước release kiểm tra target còn thiếu và đánh giá phụ thuộc, quyền riêng tư và tương thích. Chưa mở listener hay kết nối MCP live.
+3. Chuẩn bị SYS-011/012 bằng fixture. SYS-023 chờ gate Infrastructure.
 ## Blocker
 Live telemetry, RAM khả dụng, thông tin Xeon, billing/quota, quyền kết nối và thực thi chưa đầy đủ; xem infrastructure mới nhất. Các blocker chỉ ngăn việc live tương ứng, không ngăn thiết kế/fixture offline. Không có số liệu benchmark.
 ## Handoff
@@ -21,7 +21,10 @@ Live telemetry, RAM khả dụng, thông tin Xeon, billing/quota, quyền kết 
 [Handoff về RAM](docs/sessions/2026-12-19-v01-ram.md) cập nhật SYS-021/022. Sau sửa hồi quy đọc lịch sử chi phí lớn, 124 test offline đạt, chờ review.
 
 ## Checkpoint 19/12 · review V0.1 offline
-[Handoff mới nhất](docs/sessions/2026-12-19-v01-review.md) và [nghiệm thu từng mục](evaluations/2026-12-19-v01-review.md). 4c8770d đạt 143 test sạch trên 3.12.13. Lock theo target, chưa kiểm chứng cài Linux 3.13. Chờ review phạm vi, kiến trúc và mặc định. V0.2 live vẫn bị chặn.
+[Handoff review](docs/sessions/2026-12-19-v01-review.md) và [nghiệm thu từng mục](evaluations/2026-12-19-v01-review.md). 4c8770d đạt 143 test sạch trên 3.12.13. Lock theo target, chưa kiểm chứng cài Linux 3.13. Chờ review phạm vi, kiến trúc và mặc định. V0.2 live vẫn bị chặn.
 
-## Checkpoint mới nhất 19/12 · nghiệm thu kỹ thuật offline
-[Handoff](docs/sessions/2026-12-19-v01-acceptance.md) và [ma trận](evaluations/2026-12-19-v01-review.md) thay thế trạng thái chờ review SYS-001/002/021/022 trước đây. 91a5c18 đạt 148 test từ source và wheel trên từng bản 3.11.15, 3.12.13, 3.13.14 macOS arm64. SYS-003/009 đạt trong phạm vi này. Còn review SYS-004–008/010. Chủ nghiệm thu cuối V1.0. Chưa release, V0.2 live bị chặn.
+## Lịch sử 19/12 · checkpoint 516ecfa
+[Handoff](docs/sessions/2026-12-19-v01-acceptance.md) và [ma trận](evaluations/2026-12-19-v01-review.md) thay thế trạng thái chờ review SYS-001/002/021/022 trước đây. 91a5c18 đạt 148 test từ source và wheel trên từng bản 3.11.15, 3.12.13, 3.13.14 macOS arm64. SYS-003/009 đạt trong phạm vi này. Tại checkpoint này còn review SYS-004–008/010. Chủ nghiệm thu cuối V1.0. Chưa release, V0.2 live bị chặn.
+
+## Checkpoint hiện hành 19/12 · V0.1 offline đạt kỹ thuật
+[Ma trận](evaluations/2026-12-19-v01-review.md) và [handoff](docs/sessions/2026-12-19-v01-final.md) thay thế các trạng thái chờ review kỹ thuật V0.1 bên trên. dbd7550 đạt 173/173 từ source và wheel trên từng runtime macOS arm64 3.11–3.13. SYS-001–010 và SYS-021/022 DONE offline. Chủ nghiệm thu cuối V1.0. Chưa release. V0.2 live bị chặn.

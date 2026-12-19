@@ -6,13 +6,13 @@ DONE ở V0.1 chỉ ghi nhận nghiệm thu kỹ thuật offline theo ủy quy�
 | SYS-001 | Product spec | Review kỹ thuật scope, MVP, non-goals theo ủy quyền | DONE — Phạm vi V0.1, MVP V0.3 và non-goals đạt review kỹ thuật ([ma trận](evaluations/2026-12-19-v01-review.md)) |
 | SYS-002 | Architecture spec | ADR/contract, threat model, ownership | DONE — Đạt trong ranh giới offline, ADR-0002 vẫn là đề xuất ([ma trận](evaluations/2026-12-19-v01-review.md)) |
 | SYS-003 | Python scaffold | local install, CLI health, pytest | DONE — Build, cài wheel và CLI health trên ba runtime macOS ([ma trận](evaluations/2026-12-19-v01-review.md)) |
-| SYS-004 | Resource schema | strict validation, source/time, null unknown | IN_PROGRESS — typed resource/cost/quota/permission observations PASS; reference/expiry and malformed JSON hardening PASS; review pending |
-| SYS-005 | Inventory importer | fixtures, idempotent upsert, reject invalid | IN_PROGRESS — fixture import/idempotence/rejection and cumulative cap rollback PASS; review pending |
-| SYS-006 | SQLite registry | migrations, persistence, read query | IN_PROGRESS — schema v1, persistence and bounded reads PASS; synthetic backup/restore drill PASS; review pending |
-| SYS-007 | REST/CLI read-only | list/detail/capability/cost/health; errors, auth boundary | IN_PROGRESS — seven GET routes + CLI + read-token and fail-closed reference tests PASS; production auth out of scope |
-| SYS-008 | Existing MCP adapter | mock + read-only contract, no new transport unless justified | IN_PROGRESS — strict mock status adapter allowlist PASS; live transport not authorized |
-| SYS-009 | Tests | schema, stale, permission, unknown, regression; recorded result | DONE — 148 test từ source và wheel trên mỗi runtime macOS 3.11–3.13 ([ma trận](evaluations/2026-12-19-v01-review.md)) |
-| SYS-010 | Status report | sanitized report with source and timestamp | IN_PROGRESS — resource/financial/policy report + reference/expiry PASS; technical review pending |
+| SYS-004 | Resource schema | strict validation, source/time, null unknown | DONE — UTC, đơn vị, null và thiếu trường ([ma trận](evaluations/2026-12-19-v01-review.md)) |
+| SYS-005 | Inventory importer | fixtures, idempotent upsert, reject invalid | DONE — Nhập lặp và rollback toàn lô ([ma trận](evaluations/2026-12-19-v01-review.md)) |
+| SYS-006 | SQLite registry | migrations, persistence, read query | DONE — Schema v1 và phục hồi cùng context ([ma trận](evaluations/2026-12-19-v01-review.md)) |
+| SYS-007 | REST/CLI read-only | list/detail/capability/cost/health; errors, auth boundary | DONE — Bảy GET có token và CLI đọc ([ma trận](evaluations/2026-12-19-v01-review.md)) |
+| SYS-008 | Existing MCP adapter | mock + read-only contract, no new transport unless justified | DONE — Mock chỉ đọc, chưa tích hợp live ([ma trận](evaluations/2026-12-19-v01-review.md)) |
+| SYS-009 | Tests | schema, stale, permission, unknown, regression; recorded result | DONE — 173 test mỗi runtime macOS 3.11–3.13 từ source và wheel ([ma trận](evaluations/2026-12-19-v01-review.md)) |
+| SYS-010 | Status report | sanitized report with source and timestamp | DONE — Nguồn, thời điểm và privacy trên fixture sạch ([ma trận](evaluations/2026-12-19-v01-review.md)) |
 | SYS-011 | Local collector & heartbeat | measured overhead; approved host; stale/offline | TODO |
 | SYS-012 | Cost tracker & dashboard | manual snapshots + authorized providers; quota units | TODO |
 | SYS-013 | V0.3 CPU model benchmark | peak RSS, latency, quality; no disruption | TODO |

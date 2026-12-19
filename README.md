@@ -14,12 +14,12 @@ Trợ lý quản trị hạ tầng và điều phối tài nguyên cá nhân, CP
 
 Nguồn sự thật về thiết kế, mã nguồn, quyết định, tiến độ và đánh giá SysAdmin là repo này; nguồn sự thật về tài nguyên, quyền và chi phí là infrastructure. AI Academy là ý tưởng tương lai, chưa cần repository riêng.
 
-Khởi tạo 2026-12-18. Prototype V0.1 offline đang review; chưa có deployment hoặc model đã huấn luyện. Không lưu bí mật hoặc dữ liệu vận hành nhạy cảm ở đây.
+Khởi tạo 2026-12-18. Prototype V0.1 offline [đạt nghiệm thu kỹ thuật](evaluations/2026-12-19-v01-review.md); chưa có deployment hoặc model đã huấn luyện. Không lưu bí mật hoặc dữ liệu vận hành nhạy cảm ở đây.
 
 ## Chạy prototype offline (không triển khai)
 Xem [V0.1 offline guide](docs/V01_OFFLINE.md) và [test evidence (slice 1)](evaluations/2026-12-18-v01-offline.md), [test evidence (contracts)](evaluations/2026-12-18-v01-contracts.md).
 
-Hardening: [63-test evidence and acceptance matrix](evaluations/2026-12-18-v01-hardening.md), [handoff](docs/sessions/2026-12-18-v01-hardening.md).
+Lịch sử hardening: [63-test evidence and acceptance matrix](evaluations/2026-12-18-v01-hardening.md), [handoff](docs/sessions/2026-12-18-v01-hardening.md).
 
 ### Mô phỏng chọn máy cho 4 GB RAM trong 30 phút
 

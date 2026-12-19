@@ -51,3 +51,7 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 ## 2026-12-19 — Nghiệm thu kỹ thuật offline
 - Loại máy thiếu tiền tệ fixed_sunk, từ chối thứ hạng lịch sử mâu thuẫn, đóng kết nối SQLite trong test trên 3.13. Không đổi schema.
 - [Build và 148 test mỗi runtime macOS 3.11–3.13](evaluations/2026-12-19-v01-review.md) từ source và wheel. Chưa release.
+
+## 2026-12-19 — Hoàn tất kỹ thuật V0.1 offline
+- dbd7550 siết UTC registry và context, xác minh schema SQLite v1 trong giao dịch và ẩn đầu vào lỗi API/CLI. Thêm 25 ca hồi quy.
+- [173/173 mỗi lượt trên macOS arm64 3.11–3.13 từ source và wheel](evaluations/2026-12-19-v01-review.md). Đạt SYS-004–008/010 offline. Chưa release hoặc cho phép V0.2 live.
