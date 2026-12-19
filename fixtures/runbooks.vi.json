@@ -1,0 +1,37 @@
+[
+  {
+    "id": "hd-01",
+    "source_ref": "so-tay-ca-truc",
+    "observed_at": "2026-12-19T00:00:00Z",
+    "topic": "bàn giao ca",
+    "excerpt": "Khi bàn giao ca, ghi giờ nhận ca và các việc còn mở vào sổ trực."
+  },
+  {
+    "id": "hd-02",
+    "source_ref": "so-tay-kho",
+    "observed_at": "2026-10-01T00:00:00Z",
+    "topic": "kiểm kê cáp",
+    "excerpt": "Khi kiểm kê cáp, đối chiếu mã trên hai đầu dây với sơ đồ tủ."
+  },
+  {
+    "id": "hd-03",
+    "source_ref": "so-tay-ca-truc",
+    "observed_at": "2026-12-18T00:00:00Z",
+    "topic": "lưu sổ trực",
+    "excerpt": "Thời hạn lưu sổ trực là 30 ngày."
+  },
+  {
+    "id": "hd-04",
+    "source_ref": "so-tay-luu-tru",
+    "observed_at": "2026-12-19T00:00:00Z",
+    "topic": "lưu sổ trực",
+    "excerpt": "Thời hạn lưu sổ trực là 60 ngày."
+  },
+  {
+    "id": "hd-05",
+    "source_ref": "so-tay-kho",
+    "observed_at": "2026-12-18T00:00:00Z",
+    "topic": "dán nhãn đầu dây",
+    "excerpt": "Dán nhãn đầu dây bằng mã tủ và số cổng ở cả hai đầu."
+  }
+]
