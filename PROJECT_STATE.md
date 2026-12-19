@@ -85,3 +85,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## 20/12 · E480 tiết lưu đọc offline
 [Bàn giao](docs/sessions/2026-12-20-e480-pacing.md). Hồi quy 522 đạt. Chưa đo lại trên E480, chưa có kết luận nguyên nhân nhiệt. 1.7B vẫn hoãn, cần duyệt mới trước khi thử lại.
+
+## 20/12 · E480 audit chỉ đọc
+[Đối chiếu phần đầu đạt](docs/sessions/2026-12-20-e480-audit.md), SSH 0, AUDITED, phục hồi đạt. Đích vẫn 397.410.304 byte. Chưa hoàn tất truyền, chưa chạy 1.7B.
