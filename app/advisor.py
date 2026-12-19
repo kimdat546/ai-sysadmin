@@ -245,12 +245,14 @@ def record_decision(db: Path, result):
 def read_history(db: Path):
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         rows = []
-        query = "SELECT id, as_of, decision, selected, payload FROM decisions ORDER BY id"
-        for i, a, d, selected, payload in conn.execute(query):
-            data = json.loads(strict_json(payload, max_bytes=MAX_BYTES))
-            if not isinstance(data, dict) or not isinstance(data.get("job"), dict):
+        query = ("SELECT id, as_of, decision, selected, "
+                 "CASE WHEN json_type(payload, '$.job') = 'object' THEN json_extract(payload, '$.job') END "
+                 "FROM decisions ORDER BY id")
+        for i, a, d, selected, raw_job in conn.execute(query):
+            if raw_job is None:
                 raise ValueError("invalid decision")
-            rows.append({"id": i, "as_of": a, "decision": d, "selected": selected, "job": data["job"]})
+            job = json.loads(strict_json(raw_job, max_bytes=MAX_BYTES))
+            rows.append({"id": i, "as_of": a, "decision": d, "selected": selected, "job": job})
         return rows
 
 

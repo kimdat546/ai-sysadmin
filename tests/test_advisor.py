@@ -260,3 +260,24 @@ def test_ram_errors(flag, capsys):
         with pytest.raises(SystemExit) as error:
             advisor.main(args + extra)
         assert error.value.code == 2
+
+
+@pytest.mark.parametrize("minutes,digits", [(1440, 21), (10080, 22)])
+def test_history_large_estimate(minutes, digits, tmp_path):
+    db = tmp_path / "history.db"
+    cost = {"basis": "metered", "currency": "USD", "rate_microunits_per_hour": 2**63 - 1}
+    result = recommend([machine(cost=cost)], Job(ram_mib=4096, minutes=minutes), NOW)
+    assert len(str(result["candidates"][0]["cost"]["estimate_microunits"])) == digits
+    advisor.record_decision(db, result)
+    assert advisor.read_history(db)[0]["job"] == result["job"]
+
+
+def test_decimal_ram_one_mib_short(tmp_path, capsys):
+    path = tmp_path / "machines.json"
+    path.write_text(advisor.MachineSet(machines=[machine(ram_available_mib=4577)]).model_dump_json())
+    assert advisor.main(["--machines", str(path), "--now", NOW.isoformat(),
+                         "--ram-decimal-gb", "4", "--minutes", "30", "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["selected"] is None
+    assert result["candidates"][0]["ram_spare_mib"] == -1
+    assert result["candidates"][0]["reasons"] == ["ram_insufficient"]

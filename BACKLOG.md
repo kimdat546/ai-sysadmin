@@ -23,7 +23,7 @@ Trạng thái: TODO / IN_PROGRESS / BLOCKED / DONE (phải có evidence). SYS-00
 | SYS-018 | Dataset & training | rights, splits, verified labels, registry | TODO |
 | SYS-019 | Controlled executor | approval, allowlist, TTL, idempotence, audit | TODO |
 | SYS-020 | V1.0 release | E2E, restore/rollback, docs and owner signoff | TODO |
-| SYS-021 | Resource Matching và Simulation Mode | CLI tiếng Việt giải thích RAM, thời lượng, quyền, nguồn, độ mới và phí phát sinh, từ chối khi thiếu bằng chứng | IN_PROGRESS — GB/GiB và lịch sử đã kiểm thử offline, chờ review |
-| SYS-022 | Decision History | SQLite riêng, ghi tùy chọn cả khi không chọn được máy, xem chỉ đọc | IN_PROGRESS — GB/GiB và lịch sử đã kiểm thử offline, chờ review |
+| SYS-021 | Resource Matching và Simulation Mode | CLI tiếng Việt giải thích RAM, thời lượng, quyền, nguồn, độ mới và phí phát sinh, từ chối khi thiếu bằng chứng | IN_PROGRESS — đã kiểm thử offline 4 GB ở 4577 và 4578 MiB, chờ review |
+| SYS-022 | Decision History | SQLite riêng, ghi tùy chọn cả khi không chọn được máy, xem chỉ đọc | IN_PROGRESS — đã kiểm thử offline GB/GiB và lịch sử có ước tính 21–22 chữ số, chờ review |
 | SYS-023 | Tích hợp MCP của Infrastructure | Xác minh schema, nguồn, freshness và quyền đọc trước tích hợp | BLOCKED — chờ gate live |
 Mỗi ticket triển khai live phải ghi rõ prerequisite từ infrastructure; có thể làm offline trước. Khi thêm scope tạo ID mới, không tái sử dụng ID.

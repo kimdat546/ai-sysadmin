@@ -41,3 +41,5 @@
 ## 2026-12-19 — Đơn vị RAM
 
 CLI phân biệt GB và GiB, giữ tương thích cờ cũ và hiển thị đầu vào đã lưu trong lịch sử SQLite.
+
+Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQLite chỉ trích xuất job để kiểm tra bằng strict_json.
