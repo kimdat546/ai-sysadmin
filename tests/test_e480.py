@@ -33,6 +33,7 @@ def test_headroom():
 
 def test_digest_and_public_frames(tmp_path):
     assert e.MODEL == pilot.MODELS["0.6B"][1]
+    assert e.LARGE == pilot.MODELS["1.7B"][1]
     frames = json.dumps([pilot.frame(q) for q in pilot.QUESTIONS], ensure_ascii=False)
     path = tmp_path / "frames.json"
     path.write_text(frames)
@@ -73,3 +74,22 @@ def test_cgroup_retirement():
     assert not e.missing_ok(e.errno.ENODEV, False, 13)
     assert not e.missing_ok(e.errno.ENOENT, False, 13)
     assert not e.missing_ok(e.errno.EACCES, True, 13)
+
+
+def test_large_incomplete_stops_before_tokenizer(tmp_path, monkeypatch):
+    directory = tmp_path / "ai-sysadmin/.local/e480"
+    directory.mkdir(parents=True)
+    monkeypatch.chdir(directory)
+    monkeypatch.setattr(e.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(e.os, "getuid", lambda: 1000)
+    monkeypatch.setattr(e.sys, "argv", ["-", "--six-17"])
+    monkeypatch.setattr(e, "sample", lambda: BASE)
+    monkeypatch.setattr(e, "baseline", lambda base: base)
+    monkeypatch.setattr(e, "sleep", lambda _: None)
+    monkeypatch.setattr(e, "verify_runtime", lambda: None)
+    calls = []
+    monkeypatch.setattr(e, "worker", lambda base, args, dummy=False: calls.append((args, dummy)))
+    (directory / "qwen3-17-q4km.gguf").write_bytes(b"incomplete")
+    with pytest.raises(ValueError, match="digest"):
+        e.main()
+    assert calls == [(["/bin/sleep", "5"], True)]

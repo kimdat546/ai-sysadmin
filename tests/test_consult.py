@@ -107,3 +107,31 @@ def test_independent_public_counts():
     assert synthetic.call_count == 2
     assert counts(results) == dict(skipped=2, quotes=1, verified=1, abstained=2)
     assert [r.final.kind for r in results] == ["model", "quote", "abstain", "abstain"]
+
+
+@pytest.mark.parametrize("question,source,answer", [
+    ("Ban giao ca can ghi gi?", "hd-01",
+     "Ghi giờ nhận ca và những việc còn mở vào sổ trực. [hd-01]"),
+    ("Dán nhãn đầu dây bằng gì?", "hd-05",
+     "Ghi mã tủ và số cổng ở cả hai đầu dây. [hd-05]"),
+])
+def test_correct_paraphrase_still_requires_exact_quote(question, source, answer):
+    result = consult(question, NOW, lambda _: answer)
+    assert result.raw == answer
+    assert result.final.kind == "quote" and result.final.id == source
+    assert answer != result.final.text
+    exact = f"{result.final.text} [{source}]"
+    assert consult(question, NOW, lambda _: exact).final.kind == "model"
+    assert consult(question, NOW, lambda _: exact + ".").final.kind == "quote"
+
+
+@pytest.mark.parametrize("question,reason", [
+    ("Giao ca cần ghi gì?", "không khớp"),
+    ("Đầu dây dán nhãn thế nào?", "không khớp"),
+    ("Sổ trực lưu mấy ngày?", "nguồn mâu thuẫn"),
+    ("Kiem ke cap can doi chieu gi?", "nguồn quá hạn"),
+])
+def test_public_variant_skipped(question, reason):
+    result = consult(question, NOW, lambda _: pytest.fail("unexpected call"))
+    assert not result.called and result.final.kind == "abstain"
+    assert result.final.reason == reason

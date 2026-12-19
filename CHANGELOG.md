@@ -97,3 +97,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-20 · SYS-014
 - Thêm CLI tư vấn chỉ đọc dùng chung retrieval, tách phản hồi thô khỏi câu hiển thị và kiểm tra nguyên văn kèm mã. [Phát lại E480 và ca mô phỏng độc lập](docs/sessions/2026-12-20-consult.md). Giữ nguyên benchmark gốc.
+
+## 2026-12-20 · SYS-013/014
+- Rà biến thể tiếng Việt và giới hạn nguyên văn. Tách đường chạy 1.7B, kiểm tra tệp dở và tín hiệu worker giả. [Hoãn trước suy luận do timeout DNS](evaluations/2026-12-20-e480-17.md).

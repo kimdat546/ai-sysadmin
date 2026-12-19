@@ -11,6 +11,7 @@ import sys
 from time import monotonic, sleep
 
 MODEL = "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+LARGE = "72c5c3cb38fa32d5256e2fe30d03e7a64c6c79e668ad84057e3bd66e250b24fb"
 MANIFEST = "ea9497b2584aae2b2cbae4b6d4de3b22459942721e989e8ada26279b27bc47e0"
 PROPERTIES = """MemoryMax=2G MemorySwapMax=0 CPUQuota=100% CPUAffinity=0
 NoNewPrivileges=yes PrivateNetwork=yes PrivateDevices=yes ProtectSystem=strict
@@ -40,6 +41,8 @@ else:
 # entire unit even if the child is paused or this parent stalls.
 import signal, subprocess, time
 child = subprocess.Popen(sys.argv[3:])
+if sys.argv[3:] == ['/bin/sleep', '5']:
+    print('isolated', flush=True)
 while child.poll() is None:
     time.sleep(.014)
     child.send_signal(signal.SIGSTOP)
@@ -139,7 +142,7 @@ def worker(base, args, dummy=False):
     health()
     guard(base, sample(), 0, 0, 0)
     start = last = probe = monotonic()
-    peak = rss = hottest = 0
+    peak = rss = hottest = max_gap = 0
     stopped = False
     proc = sp.Popen(cmd, stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.PIPE)
     try:
@@ -167,6 +170,7 @@ def worker(base, args, dummy=False):
             s = sample()
             hottest = max(hottest, s['temp'])
             now = monotonic()
+            max_gap = max(max_gap, now - last)
             guard(base, s, now - last, now - start, max(peak, rss))
             last = now
             if done:
@@ -188,12 +192,12 @@ def worker(base, args, dummy=False):
         if cg.exists():
             raise RuntimeError("cleanup")
         print(json.dumps(dict(tool=args[0], ms=round((last-start)*1000), peak_bytes=peak, rss_bytes=rss,
-                              exit=proc.returncode, dummy_stop=stopped, max_c=hottest)))
+                              max_gap_ms=round(max_gap*1000, 2), exit=proc.returncode, dummy_stop=stopped, max_c=hottest)))
     health()
-    if dummy and stopped and proc.returncode:
+    if dummy and stopped and proc.returncode and captured.strip() == b"isolated":
         return
     if dummy or proc.returncode:
-        raise RuntimeError(err.decode(errors="replace")[-400:])
+        raise RuntimeError(diagnostics.decode(errors="replace")[-400:])
     print(json.dumps([line for line in err.decode(errors="replace").splitlines()
                       if "eval time" in line or "load time" in line]))
     return out.decode().strip()
@@ -214,15 +218,17 @@ def main():
                 for tool in ("llama-tokenize", "llama-completion"):
                     worker(base, ["cpu/" + tool, "--version"])
                 return
-            digest(Path("small.gguf"), MODEL)
+            large = sys.argv[1:] == ["--six-17"]
+            model = "qwen3-17-q4km.gguf" if large else "small.gguf"
+            digest(Path(model), LARGE if large else MODEL)
             sleep(10)
             base = baseline(base)
-            if sys.argv[1:] not in (["--six"], ["--last-two"]):
+            if not large and sys.argv[1:] not in (["--six"], ["--last-two"]):
                 return
             for i, prompt in enumerate(json.loads(Path("frames.json").read_text()), 1):
                 if sys.argv[1:] == ["--last-two"] and i < 5:
                     continue
-                common = ["--offline", "-m", "small.gguf", "-t", "1", "-tb", "1",
+                common = ["--offline", "-m", model, "-t", "1", "-tb", "1",
                           "-c", "2048", "-ngl", "0", "--device", "none", "--no-escape", "-p", prompt]
                 ids = json.loads(worker(base, ["cpu/llama-tokenize", *common, "--ids"]))
                 if (type(ids) is not list or not 1 <= len(ids) <= 1792 or

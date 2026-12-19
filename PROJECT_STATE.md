@@ -70,3 +70,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## Hiện hành 20/12 · Tư vấn offline sau E480
 [Handoff và bằng chứng](docs/sessions/2026-12-20-consult.md). Điểm thô vẫn 0/6. Phát lại qua ứng dụng bỏ qua 3 ca, trích nguyên văn 3 ca, không câu model nào được hiển thị. 481 test đạt. Chưa chọn model hoặc thay đổi gate live.
+
+## Hiện hành 20/12 · Hoãn 1.7B trên E480
+[Bàn giao](docs/sessions/2026-12-20-e480-17.md). DNS vượt 60 ms khi chuyển, giữ tệp dở, chưa suy luận. Hai probe phục hồi đạt, 0 unit. 488 test offline đạt. Điểm 0.6B giữ nguyên.
