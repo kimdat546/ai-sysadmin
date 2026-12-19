@@ -32,5 +32,8 @@ Live telemetry, RAM khả dụng, thông tin Xeon, billing/quota, quyền kết 
 ## Checkpoint 19/12 · V0.2 offline
 Từ b244685, c877927 đạt 217 kiểm thử mỗi runtime 3.11–3.13 từ source. SYS-011/012 đang triển khai, đã có CLI fixture. [Bằng chứng](evaluations/2026-12-19-v02-offline.md) và [handoff](docs/sessions/2026-12-19-v02-offline.md). SYS-023 và V0.2 live vẫn bị chặn.
 
-## Checkpoint hiện hành 19/12 · review V0.2 offline
-a86ddce đạt 268/268 mỗi bản Python 3.11–3.13. Đã rà SYS-011/012 offline, còn chờ máy, đo overhead và nguồn billing. SYS-023 chỉ có thử nghiệm hợp đồng đề xuất. V0.2 live vẫn bị chặn. [Handoff mới nhất](docs/sessions/2026-12-19-v02-review.md).
+## Checkpoint 19/12 · review V0.2 offline
+a86ddce đạt 268/268 mỗi bản Python 3.11–3.13. Đã rà SYS-011/012 offline, còn chờ máy, đo overhead và nguồn billing. SYS-023 chỉ có thử nghiệm hợp đồng đề xuất. V0.2 live vẫn bị chặn. [Handoff review](docs/sessions/2026-12-19-v02-review.md).
+
+## Checkpoint hiện hành 19/12 · chuẩn bị SYS-013/014 offline
+0f1a064 đạt 284/284 mỗi bản Python 3.11–3.13. Trình chấm bắt 11/11 lỗi cấy, chưa có điểm model hay đo CPU. V0.2 live và SYS-023 vẫn bị chặn. [Handoff mới nhất](docs/sessions/2026-12-19-vi.md).

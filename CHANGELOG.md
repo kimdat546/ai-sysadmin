@@ -61,3 +61,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-19 — Review V0.2 offline
 - Siết nguồn máy, định danh phí và phạm vi quota/credit trong fixture monitor. Thêm [đặc tả và mô phỏng MCP](docs/SYS-023.md) trong test. Không đổi allowlist. [Bằng chứng](evaluations/2026-12-19-v02-offline.md).
+
+## 2026-12-19 — Chuẩn bị SYS-013/014 offline
+- Thêm [ca tiếng Việt, trình chấm và quy trình đo CPU](evaluations/2026-12-19-vi.md). Cập nhật nguồn SYS-023. Giữ nguyên gate live.
