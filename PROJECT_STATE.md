@@ -35,5 +35,8 @@ Từ b244685, c877927 đạt 217 kiểm thử mỗi runtime 3.11–3.13 từ sou
 ## Checkpoint 19/12 · review V0.2 offline
 a86ddce đạt 268/268 mỗi bản Python 3.11–3.13. Đã rà SYS-011/012 offline, còn chờ máy, đo overhead và nguồn billing. SYS-023 chỉ có thử nghiệm hợp đồng đề xuất. V0.2 live vẫn bị chặn. [Handoff review](docs/sessions/2026-12-19-v02-review.md).
 
-## Checkpoint hiện hành 19/12 · chuẩn bị SYS-013/014 offline
+## Checkpoint 19/12 · chuẩn bị SYS-013/014 offline
 0f1a064 đạt 284/284 mỗi bản Python 3.11–3.13. Trình chấm bắt 11/11 lỗi cấy, chưa có điểm model hay đo CPU. V0.2 live và SYS-023 vẫn bị chặn. [Handoff mới nhất](docs/sessions/2026-12-19-vi.md).
+
+## Checkpoint hiện hành 19/12 · tập kín SYS-013/014 offline
+Từ 384bbc0, rà khớp 27/27 nhãn công khai bằng phép tính riêng. Tập kín 12 họ chỉ ở local. 304/304 test mỗi bản Python 3.11–3.13. Chưa đo hay chọn model. V0.2 live và SYS-023 vẫn bị chặn. [Handoff](docs/sessions/2026-12-19-heldout.md).

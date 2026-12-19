@@ -64,3 +64,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-19 — Chuẩn bị SYS-013/014 offline
 - Thêm [ca tiếng Việt, trình chấm và quy trình đo CPU](evaluations/2026-12-19-vi.md). Cập nhật nguồn SYS-023. Giữ nguyên gate live.
+
+## 2026-12-19 — Rà vi v1 và chuẩn bị đề kín
+- Thêm trình chấm offline, test độc lập với dữ liệu kín và [bằng chứng tổng hợp](evaluations/2026-12-19-heldout.md). Sửa nguồn đối chiếu GitHub SYS-023, phân biệt ứng viên mới và mốc tham chiếu CPU.

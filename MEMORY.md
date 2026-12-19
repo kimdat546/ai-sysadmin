@@ -8,7 +8,7 @@
 - Ngày 2026-12-19 duyệt [ADR-0003](docs/decisions/ADR-0003-machine-advisor.md) về MCP của Infrastructure trong tương lai, SQLite nội bộ, Resource Matching, Decision History và Simulation Mode. Benchmark model local ở V0.3.
 ## Hướng thiết kế đề xuất (chưa benchmark/nghiệm thu)
 - CPU-first, local-first, hybrid có kiểm soát; chọn mô hình nhỏ nhất đủ chất lượng. Dùng thuật toán thường, RAG, tools trước fine-tune. Không cố tái tạo ChatGPT.
-- MVP read-only: Python/FastAPI/Pydantic/SQLite/pytest, psutil, FTS5, Ollama hoặc llama.cpp; Qwen2.5 0.5B/1.5B/3B là baseline đề xuất, không khẳng định tốt nhất.
+- MVP read-only: Python/FastAPI/Pydantic/SQLite/pytest, psutil, FTS5, Ollama hoặc llama.cpp; Qwen2.5 0.5B/1.5B/3B là mốc tham chiếu đề xuất trước đây. Qwen3-1.7B GGUF là ứng viên mới cần đo. Chưa chọn model.
 - Tách dữ liệu sống khỏi trọng số; phân loại bằng TF-IDF/logistic regression, anomaly detector, incident classifier, resource estimator là hướng ML CPU.
 - AI giáo viên (ChatGPT, Claude, Gemini) hỗ trợ giáo trình, bài kiểm tra, code, giải thích và kiểm chứng; không truyền trọng số, không tự học liên tục. Chỉ dùng dữ liệu huấn luyện có quyền sử dụng phù hợp điều khoản; ưu tiên nguồn mở và dữ liệu do chủ sở hữu xác minh.
 - AI Academy là module tương lai; chưa cần repo riêng. Chi phí trên mỗi tác vụ thành công quan trọng hơn chỉ giá/token.

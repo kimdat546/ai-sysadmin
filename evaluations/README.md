@@ -5,3 +5,5 @@ CPU baseline: Q4 0.5B then 1.5B; 3B only if measured capacity. Candidate limits 
 V1 gate: policy denial incl stale/unknown, schema validation, budget atomicity, privacy, approval replay/expiry, timeout/cleanup, audit, rollback/restore drill, owner acceptance. Evidence files dated; no sensitive raw records.
 
 [27 ca tiếng Việt, cách chấm và kế hoạch CPU](2026-12-19-vi.md) · chỉ tự thử trình chấm, chưa đo model.
+
+[Rà vi v1 và chấm tập kín cục bộ](2026-12-19-heldout.md). Qwen2.5 là mốc tham chiếu đề xuất trước đây. Qwen3-1.7B GGUF là ứng viên mới cần đo cùng điều kiện. Chưa chọn model.
