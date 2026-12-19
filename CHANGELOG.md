@@ -94,3 +94,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-20 — SYS-013/014 ThinkPad
 - Thêm runner Linux systemd user, kiểm thử guard, manifest CPU và [kết quả sáu câu công khai](evaluations/2026-12-20-e480.md). Ghi quyền giới hạn bổ sung. Không deploy.
+
+## 2026-12-20 · SYS-014
+- Thêm CLI tư vấn chỉ đọc dùng chung retrieval, tách phản hồi thô khỏi câu hiển thị và kiểm tra nguyên văn kèm mã. [Phát lại E480 và ca mô phỏng độc lập](docs/sessions/2026-12-20-consult.md). Giữ nguyên benchmark gốc.

@@ -105,8 +105,9 @@ def query_topic(question):
     return None
 
 
-def lookup(question, now):
-    if not 1 <= len(question) <= 256 or not question.isprintable() or not question.strip():
+def retrieve(question, now):
+    """Return the decision and its budgeted frame for offline consumers."""
+    if type(question) is not str or not 1 <= len(question) <= 256 or not question.isprintable() or not question.strip():
         raise ValueError("invalid question")
     instant = TypeAdapter(UtcTimestamp).validate_python(now)
     query = query_topic(question)
@@ -135,7 +136,12 @@ def lookup(question, now):
     # One UTF-8 byte per fake token, including JSON framing.
     frame = json.dumps({"question": question, "data": result}, ensure_ascii=False)
     check_budget(len(frame.encode()))
-    return encoded
+    return result, frame
+
+
+def lookup(question, now):
+    result, _ = retrieve(question, now)
+    return json.dumps(result, ensure_ascii=False)
 
 
 class Parser(argparse.ArgumentParser):

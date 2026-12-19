@@ -67,3 +67,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## Hiện hành 20/12 · ThinkPad E480
 [Handoff 01:33 ICT](docs/sessions/2026-12-20-e480.md). Quyền thử giới hạn bổ sung từ 00:50. Qwen3-0.6B Q8_0 có 6/6 đầu ra qua hai lượt, 0/6 đạt trọn tiêu chí. Hai probe dịch vụ sau chạy đạt. Chưa chọn model.
+
+## Hiện hành 20/12 · Tư vấn offline sau E480
+[Handoff và bằng chứng](docs/sessions/2026-12-20-consult.md). Điểm thô vẫn 0/6. Phát lại qua ứng dụng bỏ qua 3 ca, trích nguyên văn 3 ca, không câu model nào được hiển thị. 481 test đạt. Chưa chọn model hoặc thay đổi gate live.

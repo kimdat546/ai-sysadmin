@@ -51,3 +51,10 @@ CLI chỉ đọc một lô tổng hợp trong bộ nhớ. Tối đa 1 MB và 1.0
     python -m app.retrieval "Bàn giao ca cần ghi gì?" --now 2026-12-19T06:00:00Z
 
 Xem status trước khi dùng dẫn chứng. Khi thiếu căn cứ, các đoạn còn hiển thị chỉ để đối chiếu. [Nguồn giả lập, giới hạn và cách kiểm thử](evaluations/2026-12-19-retrieval.md).
+
+### Tư vấn chỉ đọc trên fixture công khai
+
+    python -m app.consult "Bàn giao ca cần ghi gì?" --now 2026-12-19T12:00:00Z
+    python -m evaluations.replay
+
+CLI chỉ in kết quả cuối, không gọi model. `quote` là nguyên văn từ fixture kèm id, tài liệu, giờ quan sát và giờ xét. `abstain` là từ chối. Khi truyền hàm phản hồi offline vào `consult`, chỉ câu khớp nguyên đoạn và đúng mã trong ngoặc vuông mới nhận nhãn `model`. Chỉ hiển thị `Review.final`. [Handoff và số liệu phát lại](docs/sessions/2026-12-20-consult.md).
