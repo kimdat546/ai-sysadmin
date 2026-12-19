@@ -137,3 +137,5 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 0.6B câu 5](docs/sessions/2026-12-20-mac06-q5-load.md) dừng completion vì tải tăng 2,257. Đã thu hồi và phục hồi độc lập. Có đầu ra 3/6, đúng ý 2/3, đủ tiêu chí 0/3. Còn thiếu 5, 2, 3.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 0.6B thứ tự 2, 3, 5](docs/sessions/2026-12-20-mac06-q235.md) có thêm hai câu từ chối sai. Câu 5 dừng vì tải tăng 2,192, đã thu hồi và phục hồi độc lập. Riêng Mac có đầu ra 5/6, đúng ý 2/5, đủ tiêu chí 0/5. Chỉ thiếu câu 5.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac 0.6B câu 5](docs/sessions/2026-12-20-mac06-idle5.md) trả lời theo nguồn hết hạn. Hậu kiểm đạt, gap RSS tối đa 199,2145 ms. Đủ 6/6 đầu ra thật, đúng ý 2/6, đạt trọn 0/6.
