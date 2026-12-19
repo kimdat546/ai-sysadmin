@@ -22,16 +22,29 @@ class Signal(Observation):
     event: Literal["heartbeat", "disconnected"]
 
 
+class Charge(Cost):
+    kind: Literal["detail"]
+    charge_ref: Slug
+    credit_scope: Slug | None
+
+
+class Pool(Quota):
+    pool_ref: Slug
+
+
 class Batch(Strict):
     hosts: tuple[Slug, ...] = Field(min_length=1, max_length=1000)
     providers: tuple[Slug, ...] = Field(max_length=1000)
     signals: tuple[Signal, ...] = Field(max_length=1000)
-    costs: tuple[Cost, ...] = Field(max_length=1000)
-    quotas: tuple[Quota, ...] = Field(max_length=1000)
+    costs: tuple[Charge, ...] = Field(max_length=1000)
+    quotas: tuple[Pool, ...] = Field(max_length=1000)
 
 
 def bucket(row):
-    dimension = (row.currency, row.category) if isinstance(row, Cost) else (row.unit,)
+    if isinstance(row, Signal):
+        return (row.source_ref,)
+    dimension = ((row.currency, row.category) if isinstance(row, Charge)
+                 else (row.unit, row.pool_ref))
     return (row.source_ref, row.provider, row.project, row.period_start, row.period_end, *dimension)
 
 
@@ -39,14 +52,25 @@ def latest(rows, now):
     """One stable id per series. Check conflicts even in superseded samples."""
     seen = {}
     selected = {}
+    owners = {}
+    credits = {}
     for row in rows:
         if row.source != "fixture" or row.observed_at > now:
             raise ValueError("invalid source or time")
+        if isinstance(row, Charge):
+            if owners.setdefault(row.charge_ref, row.id) != row.id:
+                raise ValueError("multiple ids for one charge")
+            if row.credit_scope is not None and credits.setdefault(row.credit_scope, row.id) != row.id:
+                raise ValueError("repeated credit scope")
+        if isinstance(row, Pool) and owners.setdefault(row.pool_ref, row.id) != row.id:
+            raise ValueError("multiple ids for one pool")
         key = row.id, row.observed_at
         if seen.setdefault(key, row) != row:
             raise ValueError("conflicting observations")
         previous = selected.get(row.id)
-        if previous and not isinstance(row, Signal) and bucket(previous) != bucket(row):
+        if previous and (bucket(previous) != bucket(row) or
+                         isinstance(row, Charge) and
+                         (previous.charge_ref, previous.credit_scope) != (row.charge_ref, row.credit_scope)):
             raise ValueError("ambiguous series")
         if previous is None or row.observed_at > previous.observed_at:
             selected[row.id] = row
@@ -61,9 +85,9 @@ def heartbeat(host, row, now):
     if row is None:
         return f"{host} — {UNKNOWN} (không có mẫu)"
     if now - row.observed_at > TTL:
-        status = "quá hạn"
+        status = "quá hạn, kết nối chưa biết"
     elif row.event == "disconnected":
-        status = "mất kết nối"
+        status = "mất kết nối (sự kiện mô phỏng)"
     else:
         status = "còn mới"
     return f"{host} — {status} ({row.event}, {origin(row)})"
@@ -94,12 +118,16 @@ def finances(rows, now):
                    f"ước tính {total(group, 'estimated_microunits')}")
         else:
             used, limit = total(group, "used"), total(group, "included")
-            remaining = UNKNOWN if UNKNOWN in (used, limit) else limit - used
+            current = info["freshness"] == "fresh" and info["period_status"] == "active"
+            remaining = limit - used if current and UNKNOWN not in (used, limit) else UNKNOWN
+            yield f"  Quỹ {row.pool_ref}"
             yield f"  {row.unit} đã dùng {used}, hạn mức {limit}, còn lại {remaining}"
         for item in group:
             detail = f"  {item.id} · {origin(item)}"
-            if isinstance(item, Cost):
-                credit = UNKNOWN if item.credit_microunits is None else item.credit_microunits
+            if isinstance(item, Charge):
+                detail += f" · khoản {item.charge_ref} · phạm vi {item.credit_scope or UNKNOWN}"
+                credit = (UNKNOWN if item.credit_microunits is None or item.credit_scope is None
+                          else item.credit_microunits)
                 expiry = EXPIRY[view(item, now)["credit_expiry_status"]]
                 date = item.credit_expires_at.isoformat() if item.credit_expires_at else UNKNOWN
                 detail += f" · credit {credit} ({expiry}, hạn {date})"
@@ -127,6 +155,9 @@ def report(path: Path, *, now):
     for label, rows in (("Chi phí", costs), ("Hạn mức", quotas)):
         lines.append(label)
         lines.extend(finances(rows, current) if rows else [UNKNOWN])
+        if rows:
+            missing = set(batch.providers) - {row.provider for row in rows.values()}
+            lines.extend(f"{provider} — {UNKNOWN}" for provider in sorted(missing))
     return "\n".join(lines)
 
 

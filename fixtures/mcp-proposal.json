@@ -1,0 +1,26 @@
+{
+  "proposed_machine": {
+    "source": "fixture",
+    "source_ref": "demo-telemetry",
+    "complete": true,
+    "rows": [
+      {"schema": 1, "node": "demo-a", "observed": 1797659100, "memory_bytes": [8192, 4096]}
+    ]
+  },
+  "proposed_cost": {
+    "source": "fixture",
+    "source_ref": "demo-ledger",
+    "complete": true,
+    "rows": [
+      {
+        "id": "compute", "kind": "detail", "charge_ref": "line-compute", "source": "fixture",
+        "source_ref": "demo-ledger", "observed_at": "2026-12-19T06:00:00Z",
+        "provider": "demo-provider", "project": "demo",
+        "period_start": "2026-12-01T00:00:00Z", "period_end": "2027-01-01T00:00:00Z",
+        "currency": "USD", "category": "variable", "billed_microunits": 0,
+        "accrued_microunits": null, "estimated_microunits": null,
+        "credit_scope": null, "credit_microunits": null, "credit_expires_at": null
+      }
+    ]
+  }
+}

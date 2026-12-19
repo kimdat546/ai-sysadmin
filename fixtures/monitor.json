@@ -54,7 +54,9 @@
       "estimated_microunits": 300,
       "credit_microunits": null,
       "credit_expires_at": null,
-      "id": "compute"
+      "id": "compute",
+      "kind": "detail", "charge_ref": "line-compute",
+      "credit_scope": null
     },
     {
       "source": "fixture",
@@ -71,7 +73,9 @@
       "estimated_microunits": 300,
       "credit_microunits": 50,
       "credit_expires_at": "2026-12-19T06:00:00Z",
-      "id": "storage"
+      "id": "storage",
+      "kind": "detail", "charge_ref": "line-storage",
+      "credit_scope": "demo-credit"
     },
     {
       "source": "fixture",
@@ -88,7 +92,9 @@
       "estimated_microunits": null,
       "credit_microunits": null,
       "credit_expires_at": null,
-      "id": "subscription"
+      "id": "subscription",
+      "kind": "detail", "charge_ref": "line-subscription",
+      "credit_scope": null
     }
   ],
   "quotas": [
@@ -103,7 +109,8 @@
       "id": "api",
       "unit": "requests",
       "used": 70,
-      "included": 100
+      "included": 100,
+      "pool_ref": "demo-api"
     }
   ]
 }

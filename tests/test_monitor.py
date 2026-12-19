@@ -94,13 +94,14 @@ def test_separate_costs(data, render, change):
 def test_partial_and_zero(data, render):
     data["costs"][1]["estimated_microunits"] = None
     quota = data["quotas"][0]
-    data["quotas"].extend([dict(quota, id="extra", used=30, included=0),
-                           dict(quota, id="cpu", unit="seconds", used=0, included=None),
-                           dict(quota, id="day", period_start="2026-12-19T00:00:00Z",
+    data["quotas"].extend([dict(quota, id="extra", pool_ref="extra", used=30, included=0),
+                           dict(quota, id="cpu", pool_ref="cpu", unit="seconds", used=0, included=None),
+                           dict(quota, id="day", pool_ref="day", period_start="2026-12-19T00:00:00Z",
                                 used=None)])
     text = render(data)
     assert "tích lũy 300, ước tính chưa biết" in text
-    assert "requests đã dùng 100, hạn mức 100, còn lại 0" in text
+    assert "requests đã dùng 70, hạn mức 100, còn lại 30" in text
+    assert "requests đã dùng 30, hạn mức 0, còn lại -30" in text
     assert "seconds đã dùng 0, hạn mức chưa biết, còn lại chưa biết" in text
     assert "requests đã dùng chưa biết, hạn mức 100, còn lại chưa biết" in text
 
@@ -126,3 +127,32 @@ def test_unknown_scope_is_not_additive(data, render, change):
 def test_empty_batch(data, render):
     data.update(signals=[], costs=[], quotas=[])
     assert render(data).endswith("Chi phí\nchưa biết\nHạn mức\nchưa biết")
+
+
+@pytest.mark.parametrize("kind,change", [
+    ("signals", {"source_ref": "other"}),
+    ("costs", {"id": "alias"}),
+    ("costs", {"charge_ref": "other"}),
+    ("costs", {"credit_scope": "demo-credit"}),
+    ("quotas", {"id": "alias"}),
+    ("quotas", {"pool_ref": "other"}),
+])
+def test_identity_across_times(data, render, kind, change):
+    rows = data[kind]
+    rows.append(dict(rows[0], observed_at="2026-12-19T05:40:00Z", **change))
+    with pytest.raises(ValueError):
+        render(data)
+
+
+def test_unscoped_credit_and_missing_provider(data, render):
+    data["costs"][1]["credit_scope"] = None
+    data["providers"].append("other")
+    text = render(data)
+    assert "credit 50" not in text
+    assert text.count("other — chưa biết") == 2
+
+
+def test_quota_not_current(data, render):
+    assert "hạn mức 100, còn lại chưa biết" in render(data, "2026-12-21T06:00:00Z")
+    data["quotas"][0]["period_end"] = NOW
+    assert "hạn mức 100, còn lại chưa biết" in render(data)
