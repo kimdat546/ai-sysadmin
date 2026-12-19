@@ -43,3 +43,7 @@
 CLI phân biệt GB và GiB, giữ tương thích cờ cũ và hiển thị đầu vào đã lưu trong lịch sử SQLite.
 
 Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQLite chỉ trích xuất job để kiểm tra bằng strict_json.
+
+## 2026-12-19 — Review V0.1 offline
+- Tách DB lịch sử khỏi registry, từ chối tóm tắt sai, bảo toàn job GB/GiB và ước tính lớn. Hạn chế lộ tham số lỗi advisor.
+- Lock runtime và test theo nền tảng, dùng HTTPX ASGITransport. [143 test đạt trên 3.12.13 và giới hạn](evaluations/2026-12-19-v01-review.md). Chưa release.

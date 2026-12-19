@@ -55,3 +55,16 @@ Lịch sử là tùy chọn. Chỉ dùng DB riêng trong thư mục cục bộ �
     python -m app.advisor --history .local/advisor.sqlite --show-history
 
 Không có bước thực thi, đặt chỗ hoặc ghi vào Infrastructure.
+
+## Lock offline
+
+Hai lock cho runtime và test từ source. Chọn đúng hệ điều hành và ABI. Linux x86_64 glibc CPython 3.13 dùng requirements-linux-py313.lock cùng -c constraints-py313.txt. Pin setuptools trong constraints chỉ phục vụ build riêng. macOS arm64 CPython chuẩn 3.11–3.15 dùng requirements-macos-arm64.lock độc lập. Chỉ 3.12 đã cài thử ở checkpoint này. Cần wheel tương ứng đã có trong .local/wheels và thư mục venv mới.
+
+    mkdir -p .local/tmp
+    export TMPDIR="$PWD/.local/tmp" UV_CACHE_DIR="$PWD/.local/uv-cache" PYTHONDONTWRITEBYTECODE=1
+    uv venv --offline --no-python-downloads -p 3.12 .local/check312
+    uv pip install --offline --no-index --find-links .local/wheels --require-hashes --python .local/check312/bin/python -r requirements-macos-arm64.lock
+    uv pip check --python .local/check312/bin/python
+    .local/check312/bin/python -m pytest -q -W error -p no:cacheprovider
+
+Giữ DB lịch sử riêng theo schema ứng dụng. Lệnh xem từ chối tóm tắt không nhất quán hoặc có trường job lạ. Không nhập DB không tin cậy. Xem [biên bản nghiệm thu](../evaluations/2026-12-19-v01-review.md) về giới hạn và mặc định chờ duyệt.
