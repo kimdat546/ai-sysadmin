@@ -108,3 +108,4 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - [Dừng nối ở 67°C, đích dở 839.090.176 byte](docs/sessions/2026-12-20-e480-resume.md). Đã kiểm tra nhả khóa, thu hồi và phục hồi. 56 test E480 offline đạt.
 - [E480 chia đợt ghi và kiểm lại nguồn sau READY](docs/sessions/2026-12-20-e480-write.md). 535 test offline đạt, chưa đo hiệu quả nhiệt.
 - [Chặn audit và nối E480 khi thiếu giới hạn nhóm](docs/sessions/2026-12-20-e480-group.md). Kiểm tra SSH chỉ đọc, chưa băm. 550 test offline đạt.
+- [E480 thiếu cpuset tại user manager](docs/sessions/2026-12-20-e480-scope.md). Kiểm tra SSH chỉ đọc, không tạo scope hay sửa wrapper.

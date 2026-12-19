@@ -97,3 +97,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## 20/12 · E480 dừng trước audit
 [Phiên SSH và các cấp cha không có trần nhóm](docs/sessions/2026-12-20-e480-group.md). Metadata đúng 839.090.176 byte, chưa băm lại. Wrapper chặn khi thiếu bằng chứng, 550 test offline đạt. Giữ nguyên tệp dở.
+
+## 20/12 · Kiểm tra delegation E480
+[E480 thiếu cpuset tại user manager](docs/sessions/2026-12-20-e480-scope.md). Có cpu memory pids. Dừng trước scope giả, phục hồi đạt. Audit và nối vẫn bị chặn.
