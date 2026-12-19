@@ -4,7 +4,7 @@ Từ feat/e480-pilot 851fd2b, [quyền 00:26](../../MEMORY.md), [runbook](../../
 
 ## Đính chính và phục hồi
 
-Theo chủ, yêu cầu về dưới 2,86865234375 chỉ áp dụng cho [lượt chờ 900 s](2026-12-20-mac17-passive.md) đã hết hạn. Bỏ chỉ dẫn mang mốc đó sang lượt sau. Dùng ngưỡng dừng cũ 4,86865234375 để xác minh phục hồi độc lập. Mỗi mẫu kiểm tra lấy được khóa độc quyền không chờ, không thấy worker rồi nhả khóa. 03:48:21–03:48:31 đủ ngay 11 mẫu trong 10,261 s, tải 3,525–3,621, RAM khả dụng ≥10139 MiB. Pressure 1 và swap 2648,9375 MiB suốt các mẫu ghi nhận.
+Đính chính 20/12 theo [rà offline](2026-12-20-mac-load.md). Việc giới hạn mốc cũ trong lượt chờ là quyết định kỹ thuật dựa trên cách runner lấy nền mới. Bản trước đã gán nhầm quyết định này cho chủ. Yêu cầu về dưới 2,86865234375 chỉ áp dụng cho [lượt chờ 900 s](2026-12-20-mac17-passive.md) đã hết hạn. Bỏ chỉ dẫn mang mốc đó sang lượt sau. Dùng ngưỡng dừng cũ 4,86865234375 để xác minh phục hồi độc lập. Mỗi mẫu kiểm tra lấy được khóa độc quyền không chờ, không thấy worker rồi nhả khóa. 03:48:21–03:48:31 đủ ngay 11 mẫu trong 10,261 s, tải 3,525–3,621, RAM khả dụng ≥10139 MiB. Pressure 1 và swap 2648,9375 MiB suốt các mẫu ghi nhận.
 
 ## Một lượt cho sáu câu công khai
 

@@ -39,3 +39,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 ICT · SYS-013/014 còn mở. [Mac Qwen3-1.7B hoãn sau 900 s](docs/sessions/2026-12-20-mac17-passive.md). Cả 894 mẫu đều vượt mốc tải cũ. Chưa chạy model.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 1.7B dừng vì tải khi đếm token câu 1](docs/sessions/2026-12-20-mac17-independent.md). 0/6 đầu ra, chưa chấm. Đã thu hồi và phục hồi. Mốc 2,86865234375 chỉ áp dụng cho lượt chờ trước.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Rà 894 mẫu chờ Mac](docs/sessions/2026-12-20-mac-load.md) thấy một bước tăng 2,42334 khi không chạy Qwen. Chưa rõ nguyên nhân. Bỏ mốc cũ giữa các lượt là quyết định kỹ thuật theo runner. Giữ nguyên guard.
