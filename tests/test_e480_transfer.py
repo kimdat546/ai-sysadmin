@@ -169,12 +169,14 @@ def test_thermal_stop(monkeypatch, clock):
     monkeypatch.setattr(os, "kill", lambda *args: calls.append(args))
     monkeypatch.setattr(os, "waitpid", lambda *args: calls.append(args))
     with pytest.raises(RuntimeError, match="host"):
-        t.transfer(base, -1)
+        t.transfer(base, -1, check=lambda *args: None)
     assert calls == [(123, t.signal.SIGKILL), (123, 0)]
 
 
 @pytest.fixture
 def fake_host(monkeypatch):
+    monkeypatch.setattr(t, "session_guard", lambda: lambda: None)
+    monkeypatch.setattr(t, "check_workers", lambda: None)
     monkeypatch.setattr(t, "lock_host", lambda: None)
     monkeypatch.setattr(os, "sched_setaffinity", lambda *args: None, raising=False)
     monkeypatch.setattr(os, "nice", lambda n: None)
@@ -182,15 +184,15 @@ def fake_host(monkeypatch):
     monkeypatch.setattr(t.e, "sample", dict)
 
 
-@pytest.mark.parametrize("data,phase", [(b"abc", "prefix"), (b"abcdef", "full")])
-def test_audit_recovery_failure(fake_host, target, data, phase, monkeypatch, capsys, clock):
+def test_audit_recovery_failure(fake_host, target, monkeypatch, capsys, clock):
+    data, phase = b"abc", "prefix"
     target.write_bytes(data)
-    def idle(base, duration):
+    def idle(base, duration, *, check):
         if duration == 10:
             raise RuntimeError("host")
         assert duration == 300
 
-    def transfer(base, fd, *, audit):
+    def transfer(base, fd, *, check, audit):
         assert audit
         assert t.fcntl.fcntl(fd, t.fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDONLY
         t.verify_target(fd, os.fstat(fd).st_size)
@@ -318,7 +320,7 @@ def test_append_stops(target, monkeypatch, capsys, failure):
     assert "full start" not in err and "append synced" not in err
 
 
-@pytest.mark.parametrize("fault", ["heat", "probe", "timeout", "lag", "setup"])
+@pytest.mark.parametrize("fault", ["heat", "probe", "timeout", "lag", "setup", "group"])
 def test_supervisor_while_worker_paused(clock, monkeypatch, fault):
     base = dict(ram=4100, swap=0, paging=0, pressure=1, psi=[0]*3, disk=10, load=0, temp=40)
     calls = []
@@ -345,16 +347,20 @@ def test_supervisor_while_worker_paused(clock, monkeypatch, fault):
     monkeypatch.setattr(os, "dup2", redirect)
     monkeypatch.setattr(os, "kill", lambda *args: calls.append(args))
     monkeypatch.setattr(os, "waitpid", lambda pid, flags: (0, 0) if flags else calls.append((pid, flags)))
-    error = dict(timeout=TimeoutError, heat=RuntimeError, lag=RuntimeError).get(fault, OSError)
+    def check(pid=None):
+        if fault == "group" and pid == 123:
+            raise RuntimeError("worker left session")
+
+    error = dict(group=RuntimeError, timeout=TimeoutError, heat=RuntimeError, lag=RuntimeError).get(fault, OSError)
     with pytest.raises(error):
-        t.transfer(base, -1)
-    assert calls == ([] if fault == "setup" else ["health"]) + [(123, t.signal.SIGKILL), (123, 0)]
+        t.transfer(base, -1, check=check)
+    assert calls == ([] if fault in ("setup", "group") else ["health"]) + [(123, t.signal.SIGKILL), (123, 0)]
     assert clock[-1] < (3.05 if fault == "timeout" else 2.3)
 
 
 @pytest.mark.parametrize("mode", ["audit", "resume"])
 def test_busy_target(fake_host, target, monkeypatch, mode, capsys):
-    monkeypatch.setattr(t, "idle", lambda *args: None)
+    monkeypatch.setattr(t, "idle", lambda *args, **kwargs: None)
     monkeypatch.setattr(t, "transfer", lambda *args, **kwargs: pytest.fail("busy"))
     with target.open("rb") as locked:
         t.fcntl.flock(locked, t.fcntl.LOCK_EX | t.fcntl.LOCK_NB)
@@ -373,3 +379,101 @@ def test_source_changed_at_ready(target):
         with pytest.raises(ValueError, match="source digest"):
             t.send([sys.executable, "-c", script], src, path=target)
         assert src.tell() == 0
+
+
+@pytest.fixture
+def session(tmp_path, monkeypatch):
+    group = tmp_path/"session.scope"
+    group.mkdir()
+    (tmp_path/"self").mkdir()
+    (tmp_path/"self/cgroup").write_text("0::/session.scope\n")
+    parent = tmp_path/str(os.getppid())
+    parent.mkdir()
+    (parent/"comm").write_text("sshd-session\n")
+    for name, value in {
+        "cgroup.procs": f"{os.getpid()}\n{os.getppid()}\n",
+        "cpu.max": "100000 100000", "cpuset.cpus.effective": "0",
+        "memory.max": str(2**31), "memory.swap.max": "0",
+    }.items():
+        (group/name).write_text(value)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0}, raising=False)
+    return group
+
+
+@pytest.mark.parametrize("key,value", [
+    ("cpu.max", "max 100000"), ("cpu.max", "100001 100000"),
+    ("cpuset.cpus.effective", "0-7"), ("memory.max", "max"),
+    ("memory.max", str(2**31+1)), ("memory.swap.max", "1"),
+    ("cgroup.procs", str(os.getpid())), ("memory.max", None),
+])
+def test_session_drift(session, key, value):
+    check = t.session_guard(session.parent, session.parent)
+    if value is None:
+        (session/key).rename(session/"missing")
+    else:
+        (session/key).write_text(value)
+    with pytest.raises((RuntimeError, ValueError, OSError)):
+        check()
+
+
+def test_fork_outside_session(session, monkeypatch):
+    check = t.session_guard(session.parent, session.parent)
+    monkeypatch.setattr(os, "getpid", lambda: 999999)
+    with pytest.raises(RuntimeError):
+        check()
+
+
+@pytest.mark.parametrize("mode", ["audit", "resume"])
+def test_unbounded_before_lock(session, monkeypatch, mode):
+    (session/"cpu.max").write_text("max 100000")
+    guard = t.session_guard
+    monkeypatch.setattr(t, "session_guard", lambda: guard(session.parent, session.parent))
+    monkeypatch.setattr(t, "lock_host", lambda: pytest.fail("continued"))
+    with pytest.raises(RuntimeError, match="unbounded"):
+        t.remote(mode)
+
+
+def test_audit_rejects_full_before_fork(fake_host, target, monkeypatch):
+    target.write_bytes(b"abcdef")
+    monkeypatch.setattr(t, "idle", lambda *args, **kwargs: None)
+    monkeypatch.setattr(t, "transfer", lambda *args, **kwargs: pytest.fail("fork"))
+    with pytest.raises(ValueError, match="unsafe file"):
+        t.remote("audit")
+
+
+def test_audit_source_lock(target, monkeypatch):
+    monkeypatch.chdir(target.parent)
+    source = target.parent/".local/pilot/model.gguf"
+    source.parent.mkdir(parents=True)
+    target.rename(source)
+    source.write_bytes(b"abcdef")
+
+    def run(cmd, *, stdin, stdout, check):
+        assert stdin == subprocess.DEVNULL and check
+        with source.open("rb") as other, pytest.raises(BlockingIOError):
+            t.fcntl.flock(other, t.fcntl.LOCK_EX | t.fcntl.LOCK_NB)
+        source.write_bytes(b"abcdeX")
+        return subprocess.CompletedProcess(cmd, 0, b"AUDITED\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(ValueError, match="source digest"):
+        t.main("audit")
+
+
+def test_worker_membership(session):
+    check = t.session_guard(session.parent, session.parent)
+    worker = session.parent/"999999"
+    worker.mkdir()
+    (worker/"stat").write_text("999999 (job) S 1")
+    with pytest.raises(RuntimeError, match="worker left"):
+        check(999999)
+    (worker/"stat").write_text("999999 (job) Z 1")
+    check(999999)
+
+
+def test_no_limit_increase(monkeypatch):
+    applied = []
+    monkeypatch.setattr(t.resource, "getrlimit", lambda kind: (10, t.resource.RLIM_INFINITY))
+    monkeypatch.setattr(t.resource, "setrlimit", lambda kind, pair: applied.append(pair))
+    t.lower_limit(t.resource.RLIMIT_AS, 20)
+    assert applied == [(10, 20)]

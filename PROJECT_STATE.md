@@ -94,3 +94,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## 20/12 · E480 sau kiểm thử offline
 [Đã đổi offset và chia đợt ghi](docs/sessions/2026-12-20-e480-write.md), 535 test đạt. Chưa rõ nguyên nhân 67°C. 441.679.872 byte mới vẫn chưa xác minh. Chờ duyệt riêng để kiểm toàn phần dở, chưa chạy 1.7B.
+
+## 20/12 · E480 dừng trước audit
+[Phiên SSH và các cấp cha không có trần nhóm](docs/sessions/2026-12-20-e480-group.md). Metadata đúng 839.090.176 byte, chưa băm lại. Wrapper chặn khi thiếu bằng chứng, 550 test offline đạt. Giữ nguyên tệp dở.

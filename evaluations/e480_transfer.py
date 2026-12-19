@@ -27,7 +27,7 @@ SIZE = 1282439584
 PREFIX = "4ef0e6017b25b1792b44bdbbf5b03a602576ba90a4710a067df11adce8ec9baa"
 TARGET = Path("qwen3-17-q4km.gguf")
 SSH = """ssh -T -a -x -S none -oBatchMode=yes -oStrictHostKeyChecking=yes
--oUpdateHostKeys=no -oClearAllForwardings=yes -oPermitLocalCommand=no
+-oProxyCommand=none -oControlMaster=no -oUpdateHostKeys=no -oClearAllForwardings=yes -oPermitLocalCommand=no
 -oConnectTimeout=8 -oServerAliveInterval=5 -oServerAliveCountMax=2 thinkpad""".split()
 
 
@@ -130,11 +130,46 @@ def watch(base, s, gap=0):
         raise
 
 
-def idle(base, duration):
+def session_guard(proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
+    """Require an already bounded v2 leaf shared with the SSH transport."""
+    transport = os.getppid()
+    supervisor = os.getpid()
+    entry = (proc/"self/cgroup").read_text().strip()
+    relative = entry.removeprefix("0::/")
+    if (entry == relative or not relative or "\n" in entry
+            or any(part in ("", ".", "..") for part in relative.split("/"))):
+        raise RuntimeError("cgroup path")
+    group = root/relative
+
+    def check(worker=None):
+        members = set(map(int, (group/"cgroup.procs").read_text().split()))
+        quota, period = (group/"cpu.max").read_text().split()
+        if ((proc/str(transport)/"comm").read_text().strip() not in ("sshd", "sshd-session")
+                or not {transport, supervisor, os.getpid()} <= members
+                or (proc/"self/cgroup").read_text().strip() != entry
+                or not quota.isdecimal() or not 0 < int(quota) <= int(period)
+                or (group/"cpuset.cpus.effective").read_text().strip() != "0"
+                or not 0 < int((group/"memory.max").read_text()) <= 2**31
+                or (group/"memory.swap.max").read_text().strip() != "0"
+                or os.sched_getaffinity(0) != {0}):
+            raise RuntimeError("unbounded session")
+        # A zombie disappears from cgroup.procs before waitpid reaps it.
+        if worker is not None and worker not in members:
+            state = (proc/str(worker)/"stat").read_text().rsplit(")", 1)[1].split()[0]
+            if state != "Z":
+                raise RuntimeError("worker left session")
+
+    check()
+    return check
+
+
+def idle(base, duration, *, check=None):
     start = monotonic()
     for i in range(duration+1):
         if i:
             sleep(1)
+        if check is not None:
+            check()
         s = e.sample()
         watch(base, s)
         if i % 10 == 0:
@@ -142,13 +177,15 @@ def idle(base, duration):
             e.health()
 
 
-def transfer(base, fd, *, audit=False):
+def transfer(base, fd, *, check, audit=False):
     # Keep supervision independent of blocked pipe reads, disk I/O and hashing.
+    check()
     pid = os.fork()
     if not pid:
         try:
+            check()
             if audit:
-                verify_target(fd, os.fstat(fd).st_size)
+                verify_target(fd, OFFSET)
             else:
                 append(fd, 0)
         except BaseException as exc:
@@ -162,6 +199,7 @@ def transfer(base, fd, *, audit=False):
             os.dup2(null.fileno(), 0)
         while True:
             sleep(.045)
+            check(pid)
             if monotonic()-probe >= 2:
                 e.health()
                 probe = monotonic()
@@ -202,21 +240,41 @@ def lock_host():
     return lock
 
 
+def lower_limit(kind, ceiling):
+    soft, hard = resource.getrlimit(kind)
+    limits = tuple(ceiling if n == resource.RLIM_INFINITY else min(n, ceiling)
+                   for n in (soft, hard))
+    resource.setrlimit(kind, limits)
+
+
+def check_workers():
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            if (process/"comm").read_text().startswith(("llama-", "ai-e480-")):
+                raise RuntimeError("pilot worker")
+        except FileNotFoundError:
+            continue
+
+
 def remote(mode):
+    check = session_guard() if mode in ("audit", "resume") else None
     lock_host()
     if mode == "recover":
         idle(e.sample(), 10)
         return
     os.sched_setaffinity(0, {0})
     os.nice(10)
-    resource.setrlimit(resource.RLIMIT_AS, (256 << 20, 256 << 20))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (SIZE, SIZE))
+    lower_limit(resource.RLIMIT_AS, 256 << 20)
+    lower_limit(resource.RLIMIT_FSIZE, SIZE)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    check_workers()
     base = e.sample()
-    idle(base, 300)
+    idle(base, 300, check=check)
     report("baseline passed")
     if mode not in ("resume", "audit"):
         return
+    check()
+    check_workers()
     audit = mode == "audit"
     flags = os.O_RDONLY if audit else os.O_RDWR | os.O_APPEND
     fd = os.open(TARGET, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -226,7 +284,8 @@ def remote(mode):
         os.close(fd)
         raise
     try:
-        transfer(base, fd, audit=audit)
+        check_file(fd, TARGET, OFFSET)
+        transfer(base, fd, check=check, audit=audit)
     except BaseException:
         report("supervised operation failed")
         raise
@@ -235,7 +294,7 @@ def remote(mode):
         report("recovery start")
         try:
             sleep(2)
-            idle(base, 10)
+            idle(base, 10, check=check)
         except BaseException:
             report("recovery failed")
             raise
@@ -285,13 +344,7 @@ def main(mode):
               + ", e.__dict__)\n__name__='__remote__'\n" + Path(__file__).read_text()
               + "\nremote(" + repr(mode) + ")")
     cmd = SSH + ["cd ai-sysadmin/.local/e480 && exec python3 -IBu -c " + shlex.quote(script)]
-    if mode == "audit":
-        result = sp.run(cmd, stdin=sp.DEVNULL, stdout=sp.PIPE, check=True)
-        if result.stdout != b"AUDITED\n":
-            raise RuntimeError("no audit confirmation")
-        report("SSH 0 audit complete")
-        return
-    if mode != "resume":
+    if mode not in ("resume", "audit"):
         return sp.run(cmd, stdin=sp.DEVNULL, check=True)
     path = Path(".local/pilot/model.gguf")
     if path.resolve() != Path.cwd()/path:
@@ -300,6 +353,13 @@ def main(mode):
         fd = src.fileno()
         fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         verify_source(fd, path)
+        if mode == "audit":
+            result = sp.run(cmd, stdin=sp.DEVNULL, stdout=sp.PIPE, check=True)
+            if result.stdout != b"AUDITED\n":
+                raise RuntimeError("no audit confirmation")
+            verify_source(fd, path)
+            report("SSH 0 audit complete")
+            return
         send(cmd, src, path=path)
         print("SSH 0 verified")
 
