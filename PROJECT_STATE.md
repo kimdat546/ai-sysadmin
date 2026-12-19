@@ -88,3 +88,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## 20/12 · E480 audit chỉ đọc
 [Đối chiếu phần đầu đạt](docs/sessions/2026-12-20-e480-audit.md), SSH 0, AUDITED, phục hồi đạt. Đích vẫn 397.410.304 byte. Chưa hoàn tất truyền, chưa chạy 1.7B.
+
+## 20/12 · E480 sau lượt nối
+[Dừng nối ở 67°C, đích dở 839.090.176 byte](docs/sessions/2026-12-20-e480-resume.md). Phục hồi độc lập đạt. Chưa xác minh nội dung mới. Wrapper còn cố định offset cũ. Không dùng tệp dở, chưa chạy 1.7B.
