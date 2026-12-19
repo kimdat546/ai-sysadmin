@@ -115,3 +115,5 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 1.7B dừng vì tải khi đếm token câu 1](docs/sessions/2026-12-20-mac17-independent.md). 0/6 đầu ra, chưa chấm. Đã thu hồi và phục hồi. Mốc 2,86865234375 chỉ áp dụng cho lượt chờ trước.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Rà 894 mẫu chờ Mac](docs/sessions/2026-12-20-mac-load.md) thấy một bước tăng 2,42334 khi không chạy Qwen. Chưa rõ nguyên nhân. Bỏ mốc cũ giữa các lượt là quyết định kỹ thuật theo runner. Giữ nguyên guard.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac 1.7B có dấu thời gian tải](docs/sessions/2026-12-20-mac-trace.md). Dừng tokenizer câu 1 khi tải tăng 2,041 sau 427 ms từ mẫu đầu pha. 0/6 đầu ra, chưa chấm. Đã thu hồi và xác minh phục hồi.

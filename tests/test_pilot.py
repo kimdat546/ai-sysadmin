@@ -351,3 +351,34 @@ def test_distinct_outputs_across_logs():
         dict(question=p.QUESTIONS[5], answer="Thiếu căn cứ"),
         dict(question="unknown", answer="x"),
     ]) == {1, 6}
+
+
+def test_load_trace_before_guard(monkeypatch):
+    from evaluations import load_trace
+
+    ticks = iter([100, 110, 120, 130])
+    monkeypatch.setattr(load_trace, "monotonic_ns", lambda: next(ticks))
+    base = dict(pressure=1, available=5000, swap=1, load=3)
+    samples = iter([base, base, base, base | dict(load=5)])
+    trace = load_trace.LoadTrace(samples.__next__)
+    for _ in range(2):
+        assert trace() is base
+    trace.phase = "1/llama-tokenize"
+    p.guard(base, trace(), 0, 0)
+    with pytest.raises(RuntimeError, match="load"):
+        p.guard(base, trace(), 0, 0)
+    assert trace.report() == dict(start_ns=100, dropped=0, events=[
+        (10, "pre-hash", 3), (20, trace.phase, 3), (30, trace.phase, 5)])
+
+
+def test_load_trace_bounded():
+    from evaluations.load_trace import LoadTrace
+
+    trace = LoadTrace(lambda: {"load": next(values)})
+    values = iter(range(4100))
+    for _ in range(4100):
+        trace()
+    assert trace.dropped == 4
+    assert len(trace.events) == 4096
+    assert trace.events[0][-1] == 4
+    assert trace.events[-1][-1] == 4099
