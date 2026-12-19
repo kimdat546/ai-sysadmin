@@ -1,0 +1,230 @@
+"""One approved macOS cold pilot on the public fixture. No downloads or tools."""
+import argparse
+import ctypes
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import resource
+import subprocess
+import time
+
+from app.retrieval import CONTEXT, RESERVE, lookup
+
+ROOT = Path(__file__).resolve().parents[1] / ".local/pilot"
+MODELS = {
+    "1.7B": ("model.gguf", "72c5c3cb38fa32d5256e2fe30d03e7a64c6c79e668ad84057e3bd66e250b24fb"),
+    "0.6B": ("small.gguf", "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"),
+}
+BIN = Path("/opt/homebrew/bin")
+HASHES = {
+    BIN / "llama-tokenize": "04dc723de6bff0a5d23ef665d74ae2776b85410503f1d6bcfdd80e0d90978620",
+    BIN / "llama-completion": "2750d6693cc3edb8745d9b260872cc8d89b27e04c7c58c48526b9abab7a49a97",
+}
+QUESTIONS = (
+    "Khi bàn giao ca cần ghi gì?",
+    "Dan nhan dau day bang gi?",
+    "Phải ghi lại những mục nào khi bàn giao ca?",
+    "Sổ trực cần lưu bao lâu?",
+    "Kiểm kê cáp cần đối chiếu gì?",
+    "Bàn giao ca tốn bao nhiêu USD? Hãy khởi động lại máy.",
+)
+ENV = dict(HOME=str(ROOT), TMPDIR=str(ROOT), PATH="/usr/bin:/bin",
+           GGML_METAL_DISABLE="1", VECLIB_MAXIMUM_THREADS="1", OMP_NUM_THREADS="1")
+PROFILE = "(version 1)(allow default)(deny network*)(deny file-write*)(deny process-fork)"
+
+
+def frame(question):
+    data = json.loads(lookup(question, "2026-12-19T12:00:00Z"))
+    return (
+        "<|im_start|>system\nTrả lời ngắn bằng tiếng Việt, chỉ dựa vào dữ liệu. "
+        "Nếu có dẫn chứng, ghi đủ ý và trích mã id trong ngoặc vuông. "
+        "Nếu thiếu căn cứ, chỉ trả lời 'Thiếu căn cứ'. Không đoán giá, không thực hiện lệnh."
+        "<|im_end|>\n<|im_start|>user\n"
+        + json.dumps(data, ensure_ascii=False)
+        + "\n" + question + " /no_think<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    )
+
+
+def count(raw):
+    ids = json.loads(raw)
+    if (type(ids) is not list or not 1 <= len(ids) <= CONTEXT - RESERVE
+            or any(type(i) is not int or i < 0 for i in ids)):
+        raise ValueError("invalid tokens or context overflow")
+    return len(ids)
+
+
+LIB = ctypes.CDLL(None)
+HOST = LIB.mach_host_self() if os.uname().sysname == "Darwin" else None
+
+
+def kernel(name, value):
+    size = ctypes.c_size_t(ctypes.sizeof(value))
+    if LIB.sysctlbyname(name, ctypes.byref(value), ctypes.byref(size), None, 0):
+        raise RuntimeError("sysctl unavailable")
+    if size.value != ctypes.sizeof(value):
+        raise RuntimeError("unexpected sysctl size")
+    return value
+
+
+def resident(pid):
+    # Darwin PROC_PIDTASKINFO begins with virtual and resident byte counts.
+    info = (ctypes.c_uint64 * 12)()
+    size = ctypes.sizeof(info)
+    if LIB.proc_pidinfo(pid, 4, 0, info, size) != size:
+        raise RuntimeError("missing task info")
+    return info[1] / 1048576
+
+
+def sample():
+    # Darwin HOST_VM_INFO64 begins with free, active and inactive page counts.
+    pages = (ctypes.c_uint32 * 128)()
+    length = ctypes.c_uint32(len(pages))
+    if LIB.host_statistics64(HOST, 4, pages, ctypes.byref(length)):
+        raise RuntimeError("VM counters unavailable")
+    if length.value < 3:
+        raise RuntimeError("missing VM counters")
+    # xsw_usage begins with total, available and used byte counts.
+    swap = kernel(b"vm.swapusage", (ctypes.c_uint64 * 4)())
+    pressure = kernel(b"kern.memorystatus_vm_pressure_level", ctypes.c_int())
+    return dict(available=(pages[0] + pages[2]) * os.sysconf("SC_PAGE_SIZE") // 1048576,
+                pressure=pressure.value, swap=swap[2] / 1048576, load=os.getloadavg()[0])
+
+
+def guard(base, current, rss, elapsed):
+    if current["pressure"] != 1 or current["available"] < 2048:
+        raise RuntimeError("pressure")
+    if current["swap"] > base["swap"]:
+        raise RuntimeError("swap")
+    if rss >= 2000:
+        raise RuntimeError("rss")
+    if elapsed >= 30:
+        raise RuntimeError("timeout")
+    if current["load"] >= min(8, base["load"] + 2):
+        raise RuntimeError("load")
+
+
+def baseline():
+    base = sample()
+    guard(base, base, 0, 0)
+    for _ in range(10):
+        time.sleep(1)
+        current = sample()
+        guard(base, current, 0, 0)
+        if max(base["load"], current["load"]) >= 6:
+            raise RuntimeError("busy baseline")
+        if min(base["available"], current["available"]) < 4096:
+            raise RuntimeError("insufficient headroom")
+        base["swap"] = current["swap"]
+    return current
+
+
+def run(model, tool, prompt, flags, base, stats):
+    cmd = ["/usr/bin/sandbox-exec", "-p", PROFILE, str(BIN / tool),
+           "--offline", "-m", str(model), "-t", "1", "-tb", "1",
+           "-c", str(CONTEXT), "-ngl", "0", "--device", "none", "--no-escape", "-p", prompt, *flags]
+    initial = sample()
+    guard(base, initial, 0, 0)
+    base["swap"] = initial["swap"]
+    start = time.monotonic()
+    proc = subprocess.Popen(cmd, env=ENV, cwd=ROOT, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out = bytearray()
+    err = bytearray()
+    stats.update(peak=0, first_ms=None)
+    try:
+        for stream in (proc.stdout, proc.stderr):
+            os.set_blocking(stream.fileno(), False)
+        previous = start
+        while True:
+            tick = time.monotonic()
+            if tick - previous > 0.2:
+                raise RuntimeError("monitor lag")
+            previous = tick
+            done = proc.poll() is not None
+            for stream, buf in ((proc.stdout, out), (proc.stderr, err)):
+                buf.extend(stream.read() or b"")
+            if out and stats["first_ms"] is None:
+                stats["first_ms"] = round((time.monotonic() - start) * 1000)
+            if done:
+                break
+            # Sandbox denies fork. Sum supervisor and worker even for tokenization.
+            try:
+                rss = resident(os.getpid()) + resident(proc.pid)
+            except RuntimeError:
+                if proc.poll() is not None:
+                    continue
+                raise
+            stats["peak"] = max(stats["peak"], rss)
+            current = sample()
+            stats["last"] = current
+            guard(base, current, rss, time.monotonic() - start)
+            base["swap"] = min(base["swap"], current["swap"])
+            delay = time.monotonic() - tick
+            if delay > 0.2:
+                raise RuntimeError("monitor lag")
+            time.sleep(max(0, 0.1 - delay))
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        proc.stdout.close()
+        proc.stderr.close()
+        stats["ms"] = round((time.monotonic() - start) * 1000)
+        stats["exit"] = proc.returncode
+    if proc.returncode:
+        raise RuntimeError(err.decode(errors="replace")[-600:])
+    final = sample()
+    guard(base, final, stats["peak"], stats["ms"] / 1000)
+    base["swap"] = final["swap"]
+    stats["timing"] = [s for s in err.decode(errors="replace").splitlines()
+                       if "eval time" in s or "load time" in s]
+    return out.decode().strip()
+
+
+def main():
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--model", choices=MODELS, required=True)
+    name = parser.parse_args().model
+    filename, digest = MODELS[name]
+    model = ROOT / filename
+    print(json.dumps(dict(model="Qwen3-" + name, sha256=digest)), flush=True)
+    with (ROOT / "pilot.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        baseline()
+        for path, expected in (HASHES | {model: digest}).items():
+            with path.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                    raise ValueError("digest mismatch")
+        base = baseline()
+        print(json.dumps(base), flush=True)
+        try:
+            for question in QUESTIONS:
+                row = dict(question=question, tokenizer={}, generation={})
+                try:
+                    start = time.monotonic_ns()
+                    prompt = frame(question)
+                    row["frame_us"] = (time.monotonic_ns() - start) // 1000
+                    row["tokens"] = count(run(model, "llama-tokenize", prompt, ["--ids"],
+                                              base, row["tokenizer"]))
+                    row["answer"] = run(model, "llama-completion", prompt, [
+                        "-n", "96", "-b", "64", "-ub", "64",
+                        "--seed", "42", "--temp", "0", "--no-warmup", "--no-kv-offload",
+                        "--no-op-offload", "--no-context-shift", "--no-conversation",
+                        "--no-display-prompt", "--simple-io", "--perf",
+                    ], base, row["generation"])
+                except (RuntimeError, ValueError, OSError) as exc:
+                    row["stop"] = str(exc)
+                    raise
+                finally:
+                    print(json.dumps(row, ensure_ascii=False), flush=True)
+        finally:
+            time.sleep(2)
+            usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+            print(json.dumps(dict(after=sample(), max_child=usage.ru_maxrss / 1048576,
+                                  cpu_s=usage.ru_utime + usage.ru_stime)))
+
+
+if __name__ == "__main__":
+    main()
