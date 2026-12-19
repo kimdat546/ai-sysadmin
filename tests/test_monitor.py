@@ -1,0 +1,128 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from app.monitor import main, report
+
+FIXTURE = Path("fixtures/monitor.json")
+NOW = "2026-12-19T06:00:00Z"
+
+
+@pytest.fixture
+def data():
+    return json.loads(FIXTURE.read_bytes())
+
+
+@pytest.fixture
+def render(tmp_path):
+    def run(data, now=NOW):
+        path = tmp_path / "sample.json"
+        path.write_text(json.dumps(data))
+        return report(path, now=now)
+    return run
+
+
+def test_cli(capsys):
+    before = FIXTURE.read_bytes()
+    main([str(FIXTURE), "--now", NOW])
+    text = capsys.readouterr().out
+    assert FIXTURE.read_bytes() == before
+    for expected in ("demo-a — còn mới", "demo-b — quá hạn", "demo-c — mất kết nối",
+                     "demo-d — chưa biết", "fixture/demo-events @ 2026-12-19T05:45:00",
+                     "cố định (micro-USD) đã lập hóa đơn 5000000",
+                     "phát sinh (micro-USD) đã lập hóa đơn chưa biết, tích lũy 300, ước tính 600",
+                     "credit 50 (hết hạn", "requests đã dùng 70, hạn mức 100, còn lại 30"):
+        assert expected in text
+
+
+def test_late_and_repeated(data, render):
+    expected = render(data)
+    for kind in ("signals", "costs", "quotas"):
+        rows = data[kind]
+        rows.extend(rows.copy())
+        rows.reverse()
+    data["costs"].append(dict(data["costs"][0], observed_at="2026-12-18T00:00:00Z",
+                              billed_microunits=999))
+    assert render(data) == expected
+
+
+def test_old_disconnect_and_expiry(data, render):
+    assert "demo-c — quá hạn" in render(data, "2026-12-19T06:14:00.000001Z")
+    assert "đang diễn ra, còn mới" in render(data, "2026-12-20T06:00:00Z")
+    assert "đang diễn ra, quá hạn" in render(data, "2026-12-20T06:00:00.000001Z")
+    assert "đã kết thúc" in render(data, "2027-01-01T00:00:00Z")
+
+
+@pytest.mark.parametrize("value", ["2026-12-19T06:00:00.000001Z", "2026-12-19T05:00:00",
+                                   "2026-02-30T00:00:00Z", "2026-12-19T05:00:00.1234567Z",
+                                   "2026-12-19T06:00:00+07:00", None, 123])
+@pytest.mark.parametrize("kind", ["signals", "costs", "quotas"])
+def test_bad_time(data, render, kind, value):
+    data[kind][0]["observed_at"] = value
+    with pytest.raises(ValueError):
+        render(data)
+
+
+@pytest.mark.parametrize("kind,field,value", [
+    ("signals", "event", "disconnected"), ("signals", "id", "ghost"),
+    ("signals", "source", "sanitized-export"), ("signals", "source_ref", "other"),
+    ("costs", "currency", "EUR"), ("costs", "provider", "ghost"),
+    ("costs", "accrued_microunits", 999), ("quotas", "used", -1),
+    ("quotas", "included", True), ("quotas", "unit", "seconds"),
+])
+def test_conflict_or_missing(data, render, kind, field, value):
+    row = data[kind][0]
+    data[kind].append({**row, field: value})
+    with pytest.raises(ValueError):
+        render(data)
+    data[kind].pop()
+    del row[field]
+    with pytest.raises(ValueError):
+        render(data)
+
+
+@pytest.mark.parametrize("change", [dict(currency="EUR"), dict(project="other"),
+                                    dict(period_end="2026-12-20T00:00:00Z"),
+                                    dict(source_ref="other"), dict(observed_at="2026-12-18T06:00:00Z")])
+def test_separate_costs(data, render, change):
+    data["costs"][1].update(change)
+    text = render(data)
+    assert "tích lũy 100," in text and "tích lũy 200," in text
+
+
+def test_partial_and_zero(data, render):
+    data["costs"][1]["estimated_microunits"] = None
+    quota = data["quotas"][0]
+    data["quotas"].extend([dict(quota, id="extra", used=30, included=0),
+                           dict(quota, id="cpu", unit="seconds", used=0, included=None),
+                           dict(quota, id="day", period_start="2026-12-19T00:00:00Z",
+                                used=None)])
+    text = render(data)
+    assert "tích lũy 300, ước tính chưa biết" in text
+    assert "requests đã dùng 100, hạn mức 100, còn lại 0" in text
+    assert "seconds đã dùng 0, hạn mức chưa biết, còn lại chưa biết" in text
+    assert "requests đã dùng chưa biết, hạn mức 100, còn lại chưa biết" in text
+
+
+def test_sanitized_error(tmp_path, capsys):
+    path = tmp_path / "private-value"
+    path.write_text('{"hosts":[],"hosts":["private-value"]}')
+    with pytest.raises(SystemExit) as error:
+        main([str(path), "--now", NOW])
+    captured = capsys.readouterr()
+    assert error.value.code == 2 and not captured.out
+    assert "private-value" not in captured.err
+
+
+@pytest.mark.parametrize("change", [dict(project=None), dict(category="unknown")])
+def test_unknown_scope_is_not_additive(data, render, change):
+    for row in data["costs"][:2]:
+        row.update(change)
+    text = render(data)
+    assert "tích lũy 100," in text and "tích lũy 200," in text
+
+
+def test_empty_batch(data, render):
+    data.update(signals=[], costs=[], quotas=[])
+    assert render(data).endswith("Chi phí\nchưa biết\nHạn mức\nchưa biết")
