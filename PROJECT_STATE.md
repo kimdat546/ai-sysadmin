@@ -133,3 +133,5 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 0.6B chuẩn câu 4](docs/sessions/2026-12-20-mac06-q4.md) chọn 60 ngày khi nguồn mâu thuẫn. Có đầu ra 3/6, đúng ý 2/3, đạt đầy đủ 0/3. Phục hồi đạt, dừng vì lỗi hậu kiểm bổ sung. Còn 5, 2, 3.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 0.6B câu 5](docs/sessions/2026-12-20-mac06-q5.md) dừng tokenizer vì gap 212,491 ms, tải hậu kiểm vượt ngưỡng. Đã thu hồi và phục hồi độc lập. Chưa chạy tiếp 2, 3. Độ phủ 3/6, đúng ý 2/3, đạt đầy đủ 0/3.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac 0.6B câu 5](docs/sessions/2026-12-20-mac06-q5-load.md) dừng completion vì tải tăng 2,257. Đã thu hồi và phục hồi độc lập. Có đầu ra 3/6, đúng ý 2/3, đủ tiêu chí 0/3. Còn thiếu 5, 2, 3.
