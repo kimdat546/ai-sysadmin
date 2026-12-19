@@ -15,3 +15,4 @@
 ## Tham chiếu
 - https://github.com/kimdat546/infrastructure : nguồn chuẩn tài nguyên, policies, runbooks, quota và kết nối; không chép snapshot sống vào đây.
 - PROJECT_STATE là trạng thái hiện tại; ROADMAP/BACKLOG là kế hoạch; ADR là lịch sử quyết định; docs/sessions là bàn giao. Không thay thế nguồn bằng nội dung chat.
+- Ngày 19/12/2026 chủ giao nghiệm thu kỹ thuật tới V1.0, chủ nghiệm thu cuối. Quyền live, chi phí và gate Infrastructure vẫn xét riêng.

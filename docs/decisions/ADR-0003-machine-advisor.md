@@ -6,4 +6,4 @@ Ngày 2026-12-19. Chủ sở hữu duyệt hướng thiết kế khi tiếp tụ
 - Resource Matching dùng quy tắc xác định để kiểm tra độ mới, trạng thái, quyền, RAM, thời lượng và ngân sách. Thiếu bằng chứng bắt buộc thì loại máy. Simulation Mode không đặt chỗ, không chạy job, không gọi provider.
 - Benchmark model local thuộc V0.3. Đầu ra model phải được đối chiếu với bằng chứng và quy tắc.
 
-Các ngưỡng mặc định và thứ tự xếp hạng trong [hướng dẫn](../V01_OFFLINE.md) còn chờ review. Quyết định này cập nhật phạm vi tương ứng của ADR-0002. Chưa duyệt release hay vận hành live.
+Các ngưỡng mặc định và thứ tự xếp hạng trong [hướng dẫn](../V01_OFFLINE.md) đạt [review kỹ thuật ngày 19/12](../../evaluations/2026-12-19-v01-review.md) trong phạm vi fixture. Quyết định này cập nhật phạm vi tương ứng của ADR-0002. Chưa duyệt release hay vận hành live.

@@ -47,3 +47,7 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 ## 2026-12-19 — Review V0.1 offline
 - Tách DB lịch sử khỏi registry, từ chối tóm tắt sai, bảo toàn job GB/GiB và ước tính lớn. Hạn chế lộ tham số lỗi advisor.
 - Lock runtime và test theo nền tảng, dùng HTTPX ASGITransport. [143 test đạt trên 3.12.13 và giới hạn](evaluations/2026-12-19-v01-review.md). Chưa release.
+
+## 2026-12-19 — Nghiệm thu kỹ thuật offline
+- Loại máy thiếu tiền tệ fixed_sunk, từ chối thứ hạng lịch sử mâu thuẫn, đóng kết nối SQLite trong test trên 3.13. Không đổi schema.
+- [Build và 148 test mỗi runtime macOS 3.11–3.13](evaluations/2026-12-19-v01-review.md) từ source và wheel. Chưa release.

@@ -10,13 +10,13 @@ AI-001 là trợ lý quản trị hạ tầng cá nhân, phục vụ chủ sở 
 ## Scope
 V0.1 có registry, báo cáo, chọn máy bằng quy tắc và lịch sử mô phỏng offline theo [ADR-0003](decisions/ADR-0003-machine-advisor.md). V0.2 bổ sung telemetry khi được duyệt. V0.3 benchmark model local cho advisor MVP. V1.0 thêm incidents, scheduler, gateway, ML và controlled execution. Non-goals: LLM đa năng, GPU mới, cluster phức tạp, unrestricted shell, tự cấp quyền, zero-bill guarantee, tự học không kiểm chứng.
 ## Success
-Grounding, tool selection, abstention, no unauthorized action, no incremental API spend trong MVP; latency và RAM đo thật; cost per successful task. Xem evaluation. Owner nghiệm thu trước release.
+Grounding, tool selection, abstention, no unauthorized action, no incremental API spend trong MVP; latency và RAM đo thật; cost per successful task. Xem evaluation. Chủ nghiệm thu cuối V1.0. Các gate live áp dụng riêng.
 
-## V0.1 offline acceptance slice (proposed; owner review pending)
+## V0.1 offline acceptance slice (technical review passed for fixtures)
 - User can import synthetic or separately sanitized JSON into a dedicated local registry, list/detail and generate a source/timestamp report. Import is an explicit local write; API/query paths are read-only.
 - Reject invalid type/extra fields/duplicate IDs/future observations; repeat import unchanged; reject older or conflicting same-time observations atomically.
 - Show stale separately from reported status; effective status becomes unknown. Unknown numbers remain null; 0 is a measured value. No billing estimate without evidence.
-- First slice supports CLI and in-process GET health/resources/detail/report. Remaining capability/cost/policy queries, MCP mock contract, auth boundary and expanded tests are still needed before V0.1 acceptance. No live deployment, scheduling or training.
+- First slice supports CLI and in-process GET health/resources/detail/report. The extension below adds the remaining queries, mock MCP and token checks. No live deployment, scheduling or training.
 
 ## Offline contract extension
-Added capability list, financial/quota observations, read-only policy summary, permission observations and expanded report. All API GET routes require an explicit read token; local CLI uses trusted operator access. Unknown values remain null and observation freshness is explicit. No financial aggregation or proof of spendable credit. Mock MCP status tool is not a live integration; no execution or permission grants. Release acceptance remains pending owner review.
+Added capability list, financial/quota observations, read-only policy summary, permission observations and expanded report. All API GET routes require an explicit read token; local CLI uses trusted operator access. Unknown values remain null and observation freshness is explicit. No financial aggregation or proof of spendable credit. Mock MCP status tool is not a live integration; no execution or permission grants. Offline review does not authorize deployment.

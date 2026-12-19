@@ -11,7 +11,7 @@ Ngày 2026-12-19. Giai đoạn Sprint 0 review song song V0.1 offline developmen
 - Phiên chọn máy trên feat/v01-machine-advisor-cli bổ sung mô phỏng offline và lịch sử tùy chọn. Xem [handoff advisor và bằng chứng](docs/sessions/2026-12-19-v01-advisor.md) và [ADR-0003 đã duyệt](docs/decisions/ADR-0003-machine-advisor.md). SYS-021/022 chờ review. MCP là kênh tương lai, SYS-023 chờ gate. Chỉ đối chiếu bản Infrastructure cục bộ origin/main e1efda0, không xác minh live. Commit 4757f03 đạt 114 test (78 hồi quy và 36 advisor).
 ## Tiếp theo
 1. Review PR #1 (INIT checkpoint) trước; nhánh feat/v01-offline-registry kế thừa checkpoint 12a2e023, không tự merge.
-2. Review SYS-001/002, prototype và evidence; quyết định owner vẫn cần cho scope/architecture release, không phải để viết fixture offline.
+2. Hoàn tất review kỹ thuật SYS-004–008 và SYS-010 theo ma trận, đối chiếu quyền riêng tư và giới hạn bản phát hành.
 3. Review hardening và acceptance matrix; xác minh lock trên các runtime còn thiếu và compatibility/security review; malformed/deep JSON và synthetic backup/restore đã PASS. Không mở listener hoặc tích hợp MCP live khi chưa có gate. V0.2 live vẫn bị chặn.
 ## Blocker
 Live telemetry, RAM khả dụng, thông tin Xeon, billing/quota, quyền kết nối và thực thi chưa đầy đủ; xem infrastructure mới nhất. Các blocker chỉ ngăn việc live tương ứng, không ngăn thiết kế/fixture offline. Không có số liệu benchmark.
@@ -22,3 +22,6 @@ Live telemetry, RAM khả dụng, thông tin Xeon, billing/quota, quyền kết 
 
 ## Checkpoint 19/12 · review V0.1 offline
 [Handoff mới nhất](docs/sessions/2026-12-19-v01-review.md) và [nghiệm thu từng mục](evaluations/2026-12-19-v01-review.md). 4c8770d đạt 143 test sạch trên 3.12.13. Lock theo target, chưa kiểm chứng cài Linux 3.13. Chờ review phạm vi, kiến trúc và mặc định. V0.2 live vẫn bị chặn.
+
+## Checkpoint mới nhất 19/12 · nghiệm thu kỹ thuật offline
+[Handoff](docs/sessions/2026-12-19-v01-acceptance.md) và [ma trận](evaluations/2026-12-19-v01-review.md) thay thế trạng thái chờ review SYS-001/002/021/022 trước đây. 91a5c18 đạt 148 test từ source và wheel trên từng bản 3.11.15, 3.12.13, 3.13.14 macOS arm64. SYS-003/009 đạt trong phạm vi này. Còn review SYS-004–008/010. Chủ nghiệm thu cuối V1.0. Chưa release, V0.2 live bị chặn.

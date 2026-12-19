@@ -12,9 +12,9 @@ Python >=3.11. In an isolated environment with dependencies available:
     python -m app.registry --db ./demo.sqlite get demo-host
     python -m app.registry --db ./demo.sqlite report
  
-Import writes only to the explicitly chosen local DB. Do not use an existing application database. Read operations never initialize a DB; HTTP factory is tested using TestClient in process, not exposed. First import inserts 2, second unchanged 2. Fixture is deliberately historical; status becomes stale/unknown at current time. Billing null, execution false. Exit codes: 0 success, 1 not found, 2 invalid snapshot/database.
+Import writes only to the explicitly chosen local DB. Do not use an existing application database. Read operations never initialize a DB; HTTP factory is tested using HTTPX ASGITransport in process, not exposed. First import inserts 2, second unchanged 2. Fixture is deliberately historical; status becomes stale/unknown at current time. Billing null, execution false. Exit codes: 0 success, 1 not found, 2 invalid snapshot/database.
  
-Pinned dependencies were not added; see exact tested versions in evidence. Real sanitized import requires owner-reviewed export; the schema is not a redaction tool. Remaining contract and security work in BACKLOG.
+Use the platform locks below for verified versions. Real sanitized import requires owner-reviewed export; the schema is not a redaction tool. Remaining contract and security work in BACKLOG.
 
 ## Additional queries (slice 2)
     python -m app.registry --db ./demo.sqlite capabilities
@@ -28,7 +28,7 @@ API factory now requires explicit read_token argument; test-only example uses se
 ## Hardening (slice 3)
 Total registry is capped at 1000 resources across imports; exceeding cap rolls back the entire batch. Read payload limit is 4096 bytes per row; ID mismatch or legacy over-limit DB causes an error, not silent truncation. These are logical limits, not an on-disk byte quota or untrusted SQLite safety guarantee.
 All context-facing CLI/API queries validate references against the current registry: permission resource IDs must exist and financial provider IDs must identify provider resources. Invalid references result in CLI exit 2 or HTTP 503; report validates against its own resource snapshot. Project slug is descriptive. Period status uses [start,end), credit expiry at equality. Historical observations remain visible; not_expired is only a timestamp comparison, never spendability.
-constraints-py313.txt captures 20 versions validated in the Python 3.13.5 Linux sandbox; not a portable hash lock. When dependencies are already available offline, use it as constraints (e.g. pip install --no-index --no-build-isolation -c constraints-py313.txt -e '.[test]'). Fresh install on other runtimes not tested. See evaluations/2026-12-18-v01-hardening.md for acceptance matrix and limits.
+constraints-py313.txt captures 20 versions validated in the Python 3.13.5 Linux sandbox; not a portable hash lock. When dependencies are already available offline, use it as constraints (e.g. pip install --no-index --no-build-isolation -c constraints-py313.txt -e '.[test]'). See the macOS lock below for separate targets. See evaluations/2026-12-18-v01-hardening.md for acceptance matrix and limits.
 
 ## Recovery and malformed input (slice 4)
 UTF-8 JSON only; nesting depth at most 16, integer tokens at most 20 digits, no duplicate keys, invalid Unicode or nonfinite numbers. Stored resource payload must be text within 4096 bytes and match ID on read/update. CLI returns exit 2 and API returns 503 on invalid stored data. Malformed context at app creation is rejected before serving.
@@ -45,7 +45,7 @@ Từ thư mục gốc, dùng môi trường Python đã cài phụ thuộc và f
 - JSON, payload SQLite và `--show-history` có cùng `job`. Xem `ram_value`, `ram_flag` (null khi dùng mặc định), `ram_unit`, `ram_bytes`, `ram_mib`, `headroom_mib` và `required_mib_with_headroom`. Bản ghi cũ giữ nguyên. Trường vắng mặt nghĩa là chưa rõ, không cần chuyển đổi DB.
 - Chỉ xét máy online có quyền allow trong fixture, đủ 30 phút, quan sát không ở tương lai và không quá 24 giờ. Bỏ `--now` để dùng giờ hiện tại. Fixture có thể hết hạn. Không dùng thời gian mô phỏng để xác nhận quyền thực.
 - Ưu tiên phí phát sinh thấp, sau đó RAM dư nhiều, rồi ID tăng dần. Với 4 GB, demo-xeon dư 3614 MiB và demo-mini dư 542 MiB, cùng có mức phát sinh 0 USD theo giả định phí cố định. Điện và phí tháng chưa rõ, không suy ra tổng chi phí bằng 0.
-- 1 USD = 1.000.000 đơn vị nhỏ. demo-vps-metered có giá 50.000 đơn vị/giờ × 30/60 = 25.000 đơn vị (0,025 USD), vượt ngân sách mặc định 0 USD. Làm tròn lên đến đơn vị nhỏ nhất. Giá chưa rõ hoặc khác tiền tệ bị loại.
+- 1 USD = 1.000.000 đơn vị nhỏ. demo-vps-metered có giá 50.000 đơn vị/giờ × 30/60 = 25.000 đơn vị (0,025 USD), vượt ngân sách mặc định 0 USD. Làm tròn lên đến đơn vị nhỏ nhất. Giá chưa rõ, thiếu tiền tệ kể cả fixed_sunk hoặc khác tiền tệ đều bị loại.
 - Thêm `--json` để đọc bằng chương trình. Mã thoát 0 gồm cả `no_candidate`. Mã 2 báo đầu vào hoặc DB lỗi.
 
 Lịch sử là tùy chọn. Chỉ dùng DB riêng trong thư mục cục bộ đã được Git bỏ qua. Hai lệnh sau lần lượt lưu mô phỏng và xem tóm tắt.
@@ -58,7 +58,7 @@ Không có bước thực thi, đặt chỗ hoặc ghi vào Infrastructure.
 
 ## Lock offline
 
-Hai lock cho runtime và test từ source. Chọn đúng hệ điều hành và ABI. Linux x86_64 glibc CPython 3.13 dùng requirements-linux-py313.lock cùng -c constraints-py313.txt. Pin setuptools trong constraints chỉ phục vụ build riêng. macOS arm64 CPython chuẩn 3.11–3.15 dùng requirements-macos-arm64.lock độc lập. Chỉ 3.12 đã cài thử ở checkpoint này. Cần wheel tương ứng đã có trong .local/wheels và thư mục venv mới.
+Hai lock cho runtime và test từ source. Chọn đúng hệ điều hành và ABI. Linux x86_64 glibc CPython 3.13 dùng requirements-linux-py313.lock cùng -c constraints-py313.txt. Pin setuptools trong constraints chỉ phục vụ build riêng. macOS arm64 CPython chuẩn 3.11–3.15 dùng requirements-macos-arm64.lock độc lập. Đã thử 3.11–3.13 trên macOS arm64. Cần wheel tương ứng đã có trong .local/wheels và thư mục venv mới.
 
     mkdir -p .local/tmp
     export TMPDIR="$PWD/.local/tmp" UV_CACHE_DIR="$PWD/.local/uv-cache" PYTHONDONTWRITEBYTECODE=1
@@ -67,4 +67,4 @@ Hai lock cho runtime và test từ source. Chọn đúng hệ điều hành và 
     uv pip check --python .local/check312/bin/python
     .local/check312/bin/python -m pytest -q -W error -p no:cacheprovider
 
-Giữ DB lịch sử riêng theo schema ứng dụng. Lệnh xem từ chối tóm tắt không nhất quán hoặc có trường job lạ. Không nhập DB không tin cậy. Xem [biên bản nghiệm thu](../evaluations/2026-12-19-v01-review.md) về giới hạn và mặc định chờ duyệt.
+Giữ DB lịch sử riêng theo schema ứng dụng. Lệnh xem từ chối tóm tắt không nhất quán hoặc có trường job lạ. Không nhập DB không tin cậy. Xem [biên bản nghiệm thu](../evaluations/2026-12-19-v01-review.md) về giới hạn và mặc định chỉ dùng mô phỏng.
