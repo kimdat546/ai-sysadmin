@@ -55,3 +55,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## Checkpoint hiện hành 20/12 · thử lại CPU
 [Qwen3-0.6B](evaluations/2026-12-20-pilot.md) qua hai cửa sổ và băm, dừng do khoảng giám sát vượt 200 ms trước sinh. Đã thu hồi worker, máy ổn định. Truy xuất 6/6. Bổ sung chẩn đoán, 19/19 test pilot trên Python 3.13. [Bàn giao](docs/sessions/2026-12-20-pilot.md).
+
+## Checkpoint 20/12 · giám sát offline
+[Handoff và bằng chứng](docs/sessions/2026-12-20-supervision.md). Đã tái hiện hai cách vòng giám sát có thể tự kéo dài khoảng đo, sửa tính thời gian ngủ và thêm số đo từng pha. 121 kiểm thử liên quan đạt. Chưa rõ nguyên nhân lần dừng thật, cần duyệt mới trước khi thử lại.

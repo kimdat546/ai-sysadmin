@@ -120,6 +120,10 @@ def baseline():
     return current
 
 
+PERIOD_NS = 100_000_000
+LAG_NS = 200_000_000
+
+
 def run(model, tool, prompt, flags, base, stats):
     cmd = ["/usr/bin/sandbox-exec", "-p", PROFILE, str(BIN / tool),
            "--offline", "-m", str(model), "-t", "1", "-tb", "1",
@@ -127,7 +131,7 @@ def run(model, tool, prompt, flags, base, stats):
     initial = sample()
     guard(base, initial, 0, 0)
     base["swap"] = initial["swap"]
-    start = time.monotonic()
+    start = time.monotonic_ns()
     proc = subprocess.Popen(cmd, env=ENV, cwd=ROOT, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     out = bytearray()
@@ -136,46 +140,73 @@ def run(model, tool, prompt, flags, base, stats):
     try:
         for stream in (proc.stdout, proc.stderr):
             os.set_blocking(stream.fileno(), False)
-        previous = start
+        previous = None
         while True:
-            tick = time.monotonic()
-            if tick - previous > 0.2:
-                stats["lag_phase"] = "startup" if previous == start else "interval"
-                stats["gap_ms"] = round((tick - previous) * 1000, 3)
+            tick = time.monotonic_ns()
+            if previous is None:
+                gap = tick - start
+                stats["startup_ms"] = gap / 1e6
+            else:
+                gap = tick - previous
+                stats["gap_ms"] = gap / 1e6
+                stats["before_sleep_ms"] = (ready - sampled) / 1e6
+                stats["sleep_ms"] = requested / 1e6
+                stats["wake_late_ms"] = (tick - ready - requested) / 1e6 if requested else None
+            if gap > LAG_NS:
+                stats["lag_phase"] = "startup" if previous is None else "interval"
+                stats["gap_ms"] = gap / 1e6
                 raise RuntimeError("monitor lag")
             previous = tick
+            polling = time.monotonic_ns()
             done = proc.poll() is not None
             for stream, buf in ((proc.stdout, out), (proc.stderr, err)):
                 buf.extend(stream.read() or b"")
+            drained = time.monotonic_ns()
             if out and stats["first_ms"] is None:
-                stats["first_ms"] = round((time.monotonic() - start) * 1000)
+                stats["first_ms"] = round((drained - start) / 1e6)
             if done:
+                stats["drain_ms"] = (drained - tick) / 1e6
+                if drained - tick > LAG_NS:
+                    stats["lag_phase"] = "drain"
+                    raise RuntimeError("monitor lag")
                 break
             # Sandbox denies fork. Sum supervisor and worker even for tokenization.
             try:
                 rss = resident(os.getpid()) + resident(proc.pid)
             except RuntimeError:
-                if proc.poll() is not None:
-                    continue
-                raise
-            stats["peak"] = max(stats["peak"], rss)
-            current = sample()
-            stats["last"] = current
-            guard(base, current, rss, time.monotonic() - start)
-            base["swap"] = min(base["swap"], current["swap"])
-            delay = time.monotonic() - tick
-            stats["sample_ms"] = round(delay * 1000, 3)
-            if delay > 0.2:
+                if proc.poll() is None:
+                    raise
+                # Worker exited during inspection. Check elapsed time before draining.
+                done = True
+            else:
+                stats["peak"] = max(stats["peak"], rss)
+                current = sample()
+                stats["last"] = current
+                guard(base, current, rss, (time.monotonic_ns() - start) / 1e9)
+                base["swap"] = min(base["swap"], current["swap"])
+            sampled = time.monotonic_ns()
+            stats["loop_ms"] = (polling - tick) / 1e6
+            stats["io_ms"] = (drained - polling) / 1e6
+            stats["probe_ms"] = (sampled - drained) / 1e6
+            stats["sample_ms"] = (sampled - tick) / 1e6
+            if sampled - tick > LAG_NS:
+                # No sleep or next tick for this sample. Discard the prior interval.
+                for key in ("gap_ms", "before_sleep_ms", "sleep_ms", "wake_late_ms"):
+                    stats.pop(key, None)
                 stats["lag_phase"] = "sample"
                 raise RuntimeError("monitor lag")
-            time.sleep(max(0, 0.1 - delay))
+            # Charge bookkeeping to this same tick. Even sleep(0) can yield.
+            ready = time.monotonic_ns()
+            requested = 0 if done else max(0, PERIOD_NS - (ready - tick))
+            if requested:
+                time.sleep(requested / 1e9)
     finally:
         if proc.poll() is None:
             proc.kill()
         proc.wait()
         proc.stdout.close()
         proc.stderr.close()
-        stats["ms"] = round((time.monotonic() - start) * 1000)
+        stats["ms"] = round((time.monotonic_ns() - start) / 1e6)
         stats["exit"] = proc.returncode
     if proc.returncode:
         raise RuntimeError(err.decode(errors="replace")[-600:])

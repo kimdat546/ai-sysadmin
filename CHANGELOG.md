@@ -82,3 +82,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-20 — Pilot CPU
 - [Thử lại 0.6B](evaluations/2026-12-20-pilot.md) dừng trước sinh. Thêm số đo phân biệt trễ lúc khởi động, giữa các vòng và trong bước lấy mẫu, giữ nguyên ngưỡng.
+
+## 2026-12-20 — Giám sát pilot offline
+- [Kiểm thử worker giả](docs/sessions/2026-12-20-supervision.md). Tính ngân sách ngủ sát lúc gọi, tránh sleep(0), tách số đo từng pha và kiểm tra lần đọc cuối. Giữ nhịp 100 ms và ngưỡng 200 ms.

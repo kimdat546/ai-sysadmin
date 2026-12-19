@@ -88,29 +88,159 @@ def test_busy_preflight(monkeypatch):
         p.baseline()
 
 
-@pytest.mark.parametrize("ticks,phase", [
-    ([0, .23], "startup"),
-    ([0, .01, .02, .05, .24], "interval"),
-    ([0, .01, .02, .24], "sample"),
-])
-def test_monitor_lag(monkeypatch, ticks, phase):
+class Clock:
+    def __init__(self):
+        self.now = 0
+        self.late = 0
+        self.requests = []
+
+    def monotonic_ns(self):
+        return self.now
+
+    def sleep(self, seconds):
+        requested = round(seconds * 1e9)
+        self.requests.append(requested)
+        self.now += requested + self.late
+
+
+def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
+             exit_code=0, reason=None, race=False, drain=0, live=False, second_probe=None):
+    """Phase costs in ms, wake lateness in ns. Worker exits after one cycle by default."""
     from unittest.mock import Mock
 
-    proc = Mock(pid=1)
-    proc.poll.return_value = None
-    proc.stdout.read.return_value = proc.stderr.read.return_value = b""
+    clock = Clock()
+    clock.late = late
+
+    class Stats(dict):
+        def __setitem__(self, key, value):
+            super().__setitem__(key, value)
+            if key == "sample_ms":
+                clock.now += overhead * 1_000_000
+
+    stats = Stats()
     base = dict(pressure=1, available=5000, swap=1, load=3)
-    monkeypatch.setattr(p, "sample", lambda: base.copy())
-    monkeypatch.setattr(p, "resident", lambda pid: 1)
-    monkeypatch.setattr(p.subprocess, "Popen", Mock(return_value=proc))
+    proc = Mock(pid=123, returncode=None)
+
+    def spawn(*args, **kwargs):
+        clock.now += startup * 1_000_000
+        return proc
+
+    def poll():
+        assert proc.poll.call_count <= 5
+        if not live and proc.poll.call_count > 1:
+            proc.returncode = exit_code
+        return proc.returncode
+
+    def read():
+        if proc.stdout.read.call_count == 1:
+            clock.now += io * 1_000_000
+            return b"ok"
+        clock.now += drain * 1_000_000
+        return b"!"
+
+    def resident(pid):
+        if pid == proc.pid:
+            cost = second_probe if second_probe is not None and proc.poll.call_count == 2 else probes
+            clock.now += cost * 1_000_000
+            if race:
+                raise RuntimeError("missing task info")
+        return 1
+
+    proc.kill.side_effect = lambda: setattr(proc, "returncode", -9)
+    proc.poll.side_effect = poll
+    proc.stdout.read.side_effect = read
+    proc.stderr.read.return_value = b"worker error"
+    monkeypatch.setattr(p, "time", clock)
+    monkeypatch.setattr(p, "sample", base.copy)
+    monkeypatch.setattr(p, "resident", resident)
+    monkeypatch.setattr(p.subprocess, "Popen", spawn)
     monkeypatch.setattr(p.os, "set_blocking", Mock())
-    monkeypatch.setattr(p, "time", Mock(monotonic=Mock(side_effect=ticks + [.35])))
-    stats = {}
-    with pytest.raises(RuntimeError, match="monitor lag"):
-        p.run("test", "llama-tokenize", "hello", [], base, stats)
-    assert stats["lag_phase"] == phase
-    assert stats["sample_ms" if phase == "sample" else "gap_ms"] == 230
-    if phase == "interval":
-        assert stats["sample_ms"] == 40
-    proc.kill.assert_called_once()
+    args = ("dummy", "dummy", "", [], base, stats)
+    if reason:
+        with pytest.raises(RuntimeError, match=reason):
+            p.run(*args)
+    else:
+        assert p.run(*args) == "ok!"
     proc.wait.assert_called_once()
+    if live:
+        proc.kill.assert_called_once()
+        assert stats["exit"] == -9
+    else:
+        proc.kill.assert_not_called()
+        assert stats["exit"] == exit_code
+    proc.stdout.close.assert_called_once()
+    proc.stderr.close.assert_called_once()
+    return stats, clock.requests
+
+
+def test_skip_zero_sleep(monkeypatch):
+    stats, requests = exercise(monkeypatch, probes=145, late=60_000_000)
+    assert stats["gap_ms"] == 150
+    assert requests == []
+
+
+def test_recompute_budget_after_bookkeeping(monkeypatch):
+    stats, requests = exercise(monkeypatch, overhead=110)
+    assert stats["gap_ms"] == 150
+    assert requests == []
+
+
+def test_phase_budget(monkeypatch):
+    stats, requests = exercise(monkeypatch, overhead=8, late=4_000_000)
+    assert requests == [52_000_000]
+    assert stats["startup_ms"] == 10
+    assert stats["first_ms"] == 15
+    assert stats["io_ms"] == 5
+    assert stats["probe_ms"] == 35
+    assert stats["sample_ms"] == 40
+    assert stats["before_sleep_ms"] == 8
+    assert stats["sleep_ms"] == 52
+    assert stats["wake_late_ms"] == 4
+    assert stats["gap_ms"] == 104
+    assert stats["ms"] == 114
+
+
+@pytest.mark.parametrize("options", [
+    dict(startup=200), dict(probes=195), dict(late=100_000_000), dict(drain=200),
+])
+def test_exact_limit(monkeypatch, options):
+    stats, _ = exercise(monkeypatch, **options)
+    assert "lag_phase" not in stats
+
+
+@pytest.mark.parametrize("options,phase,key", [
+    (dict(startup=230), "startup", "startup_ms"),
+    (dict(probes=225), "sample", "probe_ms"),
+    (dict(io=201), "sample", "io_ms"),
+    (dict(overhead=161), "interval", "gap_ms"),
+    (dict(late=100_000_001), "interval", "gap_ms"),
+    (dict(drain=201), "drain", "drain_ms"),
+])
+def test_monitor_lag(monkeypatch, options, phase, key):
+    stats, _ = exercise(monkeypatch, **options, reason="monitor lag", live=phase != "drain")
+    assert stats["lag_phase"] == phase
+    assert stats[key] > 200
+    if "late" in options:
+        assert stats["gap_ms"] == 200.000001
+        assert stats["wake_late_ms"] == 100.000001
+    if "overhead" in options:
+        assert stats["wake_late_ms"] is None
+
+
+def test_exit_during_probe(monkeypatch):
+    stats, requests = exercise(monkeypatch, race=True)
+    assert requests == []
+    assert stats["gap_ms"] == 40
+    assert stats["wake_late_ms"] is None
+
+
+def test_worker_failed(monkeypatch):
+    exercise(monkeypatch, exit_code=3, reason="worker error")
+
+
+def test_second_sample_lag_has_no_stale_sleep(monkeypatch):
+    stats, requests = exercise(monkeypatch, live=True, second_probe=205, reason="monitor lag")
+    assert requests == [60_000_000]
+    assert stats["lag_phase"] == "sample"
+    assert stats["sample_ms"] == 205
+    assert "sleep_ms" not in stats and "gap_ms" not in stats
