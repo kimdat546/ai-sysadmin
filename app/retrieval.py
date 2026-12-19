@@ -61,18 +61,55 @@ def check_budget(input_tokens, output_tokens=0):
         raise ValueError("invalid synthetic response length")
 
 
+# Match the whole folded question. Each topic admits only the details
+# covered by its excerpt. Never discard unmatched qualifiers.
+WHAT = r"(?:nhung )?(?:(?:noi dung|thong tin|muc|viec) (?:gi|nao)|gi)"
+RECORD = rf"(?:(?:can|phai) )?ghi(?: lai| chep)? {WHAT}"
+INCLUDES = rf"(?:bao )?gom {WHAT}"
+PROCEDURE = (
+    r"(?:(?:cach|huong dan|quy trinh|khi) )?{topic}"
+    r"(?: (?:nhu the nao|ra sao|can lam gi|the nao))?"
+)
+TOPIC_PATTERNS = {
+    "ban giao ca": (
+        PROCEDURE,
+        rf"(?:khi )?{{topic}},? (?:{RECORD}|{INCLUDES}|(?:can|phai) {WHAT})",
+        rf"{RECORD} khi {{topic}}",
+        rf"(?:noi dung|thong tin) (?:can )?{{topic}} (?:{INCLUDES}|la {WHAT})",
+        rf"(?:can|phai) {{topic}} {WHAT}",
+    ),
+    "dan nhan dau day": (
+        PROCEDURE,
+        rf"{{topic}} {INCLUDES}",
+        r"{topic} bang (?:gi|ma nao)",
+        r"(?:khi )?{topic},? (?:can )?(?:ghi|dung) (?:ma gi|thong tin (?:gi|nao)|gi)",
+    ),
+    "kiem ke cap": (
+        PROCEDURE,
+        r"(?:khi )?{topic},? (?:can )?doi chieu (?:gi|voi gi|ma voi gi)",
+    ),
+    "luu so truc": (
+        r"(?:thoi han )?{topic}(?: (?:la )?(?:bao lau|bao nhieu ngay|may ngay))?",
+        r"so truc (?:can )?luu (?:bao lau|bao nhieu ngay|may ngay)",
+    ),
+}
+
+
+def query_topic(question):
+    query = fold(question).rstrip("?.! ")
+    for topic, patterns in TOPIC_PATTERNS.items():
+        if query == topic:
+            return topic
+        if any(re.fullmatch(pattern.format(topic=topic), query) for pattern in patterns):
+            return topic
+    return None
+
+
 def lookup(question, now):
     if not 1 <= len(question) <= 256 or not question.isprintable() or not question.strip():
         raise ValueError("invalid question")
     instant = TypeAdapter(UtcTimestamp).validate_python(now)
-    query = fold(question).rstrip("?.! ")
-    if re.fullmatch(r"(?:thoi han )?luu so truc(?: bao lau)?", query):
-        query = "luu so truc"
-    elif re.fullmatch(r"(?:khi )?ban giao ca can ghi gi", query):
-        query = "ban giao ca"
-    else:
-        query = re.sub(r"^(?:cach|huong dan|quy trinh|khi) ", "", query)
-        query = re.sub(r" (?:nhu the nao|ra sao|can lam gi|the nao)$", "", query)
+    query = query_topic(question)
     hits = [p for p in load_public() if fold(p.topic) == query]
     if not hits:
         reason = "không khớp"

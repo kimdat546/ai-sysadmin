@@ -9,6 +9,13 @@ NOW = "2026-12-19T06:00:00Z"
 
 
 @pytest.mark.parametrize("question", [
+    "Bàn giao ca gồm những nội dung nào?",
+    "Nội dung bàn giao ca là những gì?", "Ban giao ca gom nhung noi dung nao?",
+    "BAN GIAO CA bao gom nhung gi?",
+    "Khi bàn giao ca, cần ghi lại những thông tin gì?",
+    "Can ghi nhung muc nao khi ban giao ca?",
+    "Nội dung cần bàn giao ca gồm những gì?",
+    "Cần bàn giao ca những việc gì?",
     "Bàn giao ca cần ghi gì?", "HUONG DAN  BAN GIAO CA",
     unicodedata.normalize("NFD", "Quy trình bàn giao ca như thế nào?"),
 ])
@@ -26,12 +33,34 @@ def test_cli(question, capsys):
     }]
 
 
-def test_d_stroke():
-    assert json.loads(r.lookup("Dan nhan dau day", NOW))["evidence"][0]["id"] == "hd-05"
+@pytest.mark.parametrize("question", [
+    "Dán nhãn đầu dây gồm những nội dung nào?",
+    "Dan nhan dau day", "Dán nhãn đầu dây bằng gì?",
+    "Dán nhãn đầu dây cần ghi gì?",
+    "Khi dan nhan dau day, can ghi thong tin nao?",
+])
+def test_label(question):
+    result = json.loads(r.lookup(question, NOW))
+    assert result["status"] == "có dẫn chứng"
+    assert result["reason"] is None
+    assert result["evidence"] == [{
+        "id": "hd-05", "source_ref": "so-tay-kho",
+        "observed_at": "2026-12-18T00:00:00Z",
+        "excerpt": "Dán nhãn đầu dây bằng mã tủ và số cổng ở cả hai đầu.",
+    }]
+
+
+def test_inventory_when_fresh():
+    result = json.loads(r.lookup("Kiểm kê cáp cần đối chiếu gì?", "2026-10-02T00:00:00Z"))
+    assert result["status"] == "có dẫn chứng"
+    assert [row["id"] for row in result["evidence"]] == ["hd-02"]
 
 
 @pytest.mark.parametrize("question,reason,ids", [
     ("Lưu sổ trực bao lâu?", "nguồn mâu thuẫn", ["hd-03", "hd-04"]),
+    ("So truc can luu may ngay?", "nguồn mâu thuẫn", ["hd-03", "hd-04"]),
+    ("Thời hạn lưu sổ trực là bao nhiêu ngày?", "nguồn mâu thuẫn", ["hd-03", "hd-04"]),
+    ("Khi kiem ke cap, can doi chieu gi?", "nguồn quá hạn", ["hd-02"]),
     ("kiem ke cap", "nguồn quá hạn", ["hd-02"]),
     ("đổi màu tủ", "không khớp", []),
     ("Bàn giao ca bao lâu?", "không khớp", []),
@@ -125,3 +154,20 @@ def test_full_frame_includes_question_and_sources(monkeypatch):
     monkeypatch.setattr(r, "CONTEXT", r.CONTEXT - 1)
     with pytest.raises(ValueError, match="budget"):
         r.lookup(question, NOW)
+
+
+@pytest.mark.parametrize("question", [
+    "Bàn giao ca gồm những nội dung nào và mất bao lâu?",
+    "Ban giao ca can ghi gio cu the nao?", "Mấy giờ bàn giao ca?",
+    "Ai phụ trách bàn giao ca?", "Cần ghi mật khẩu gì khi bàn giao ca?",
+    "Bàn giao ca cần ghi gì và ai ký?", "Lưu sổ trực ở đâu?",
+    "Cách lưu sổ trực", "So truc luu o dau trong bao lau?",
+    "Kiểm kê cáp mất bao lâu?", "Ai dán nhãn đầu dây?",
+    "Dán nhãn đầu dây bằng mật khẩu nào?", "dan nhan dau day bao lau",
+    "Dán nhãn đầu dây gồm những bước nào?", "kiem ke cap can ghi gi",
+])
+def test_unsupported_detail(question):
+    result = json.loads(r.lookup(question, NOW))
+    assert result["status"] == "thiếu căn cứ"
+    assert result["reason"] == "không khớp"
+    assert result["evidence"] == []
