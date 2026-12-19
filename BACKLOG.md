@@ -27,3 +27,5 @@ DONE ở V0.1 chỉ ghi nhận nghiệm thu kỹ thuật offline theo ủy quy�
 | SYS-022 | Decision History | SQLite riêng, ghi tùy chọn cả khi không chọn được máy, xem chỉ đọc | DONE — Ghi riêng, đọc tương thích và kiểm tra thứ hạng với tập máy đủ điều kiện ([ma trận](evaluations/2026-12-19-v01-review.md)) |
 | SYS-023 | Tích hợp MCP của Infrastructure | Xác minh schema, nguồn, freshness và quyền đọc trước tích hợp | BLOCKED — có [fixture và test đề xuất](docs/SYS-023.md), chờ hợp đồng và quyền live |
 Mỗi ticket triển khai live phải ghi rõ prerequisite từ infrastructure; có thể làm offline trước. Khi thêm scope tạo ID mới, không tái sử dụng ID.
+
+SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/sessions/2026-12-20-e480-envelope.md).

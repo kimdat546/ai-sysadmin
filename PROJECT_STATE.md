@@ -100,3 +100,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## 20/12 · Kiểm tra delegation E480
 [E480 thiếu cpuset tại user manager](docs/sessions/2026-12-20-e480-scope.md). Có cpu memory pids. Dừng trước scope giả, phục hồi đạt. Audit và nối vẫn bị chặn.
+
+## 20/12 · E480 rà offline
+[Chưa chứng minh trần cho toàn phiên SSH](docs/sessions/2026-12-20-e480-envelope.md). Giữ chặn audit, nối và suy luận.
