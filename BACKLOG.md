@@ -53,3 +53,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 512 tách mốc tải](docs/sessions/2026-12-20-mac512-floor.md). Replay xác nhận lỗi. Một lượt dừng RSS 2313,36 MiB trước stdout, đã phục hồi. Chưa xác định tiết kiệm KV. Chuẩn 2048 vẫn 0/6.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Rà RSS Mac offline](docs/sessions/2026-12-20-mac-repack.md). Thêm chẩn đoán tắt repack riêng 512, mặc định tắt. Chưa đo hiệu quả, không chạy lại. Ưu tiên các câu thiếu của 0.6B khi đủ điều kiện.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac 0.6B chuẩn câu 6](docs/sessions/2026-12-20-mac06-q6.md) từ chối thừa dấu chấm. Có đầu ra 2/6, đạt đầy đủ 0/2. Đã phục hồi. Còn 4, 5, 2, 3 theo thứ tự ưu tiên.
