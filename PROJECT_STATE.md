@@ -52,3 +52,6 @@ Từ 384bbc0, rà khớp 27/27 nhãn công khai bằng phép tính riêng. Tập
 
 ## Checkpoint hiện hành 19/12 · pilot CPU
 bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-12-19-pilot.md) dừng khi đếm token trên cả hai GGUF do tải, độ trễ giám sát hoặc áp lực RAM. Truy xuất quy tắc đúng 6/6, chưa sinh. [Bàn giao](docs/sessions/2026-12-19-pilot.md). SYS-013/014 đang triển khai. V0.2 live và SYS-023 giữ nguyên.
+
+## Checkpoint hiện hành 20/12 · thử lại CPU
+[Qwen3-0.6B](evaluations/2026-12-20-pilot.md) qua hai cửa sổ và băm, dừng do khoảng giám sát vượt 200 ms trước sinh. Đã thu hồi worker, máy ổn định. Truy xuất 6/6. Bổ sung chẩn đoán, 19/19 test pilot trên Python 3.13. [Bàn giao](docs/sessions/2026-12-20-pilot.md).

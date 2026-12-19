@@ -79,3 +79,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-19 — Pilot CPU công khai
 - Thêm runner CLI macOS, kiểm tra SHA-256 và ngân sách token, giám sát và thu hồi worker. [Năm lượt dừng trước sinh](evaluations/2026-12-19-pilot.md). Chưa đánh giá được chất lượng model.
+
+## 2026-12-20 — Pilot CPU
+- [Thử lại 0.6B](evaluations/2026-12-20-pilot.md) dừng trước sinh. Thêm số đo phân biệt trễ lúc khởi động, giữa các vòng và trong bước lấy mẫu, giữ nguyên ngưỡng.

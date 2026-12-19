@@ -86,3 +86,31 @@ def test_busy_preflight(monkeypatch):
     monkeypatch.setattr(p, "sample", lambda: dict(pressure=1, available=5000, swap=0, load=6))
     with pytest.raises(RuntimeError, match="busy baseline"):
         p.baseline()
+
+
+@pytest.mark.parametrize("ticks,phase", [
+    ([0, .23], "startup"),
+    ([0, .01, .02, .05, .24], "interval"),
+    ([0, .01, .02, .24], "sample"),
+])
+def test_monitor_lag(monkeypatch, ticks, phase):
+    from unittest.mock import Mock
+
+    proc = Mock(pid=1)
+    proc.poll.return_value = None
+    proc.stdout.read.return_value = proc.stderr.read.return_value = b""
+    base = dict(pressure=1, available=5000, swap=1, load=3)
+    monkeypatch.setattr(p, "sample", lambda: base.copy())
+    monkeypatch.setattr(p, "resident", lambda pid: 1)
+    monkeypatch.setattr(p.subprocess, "Popen", Mock(return_value=proc))
+    monkeypatch.setattr(p.os, "set_blocking", Mock())
+    monkeypatch.setattr(p, "time", Mock(monotonic=Mock(side_effect=ticks + [.35])))
+    stats = {}
+    with pytest.raises(RuntimeError, match="monitor lag"):
+        p.run("test", "llama-tokenize", "hello", [], base, stats)
+    assert stats["lag_phase"] == phase
+    assert stats["sample_ms" if phase == "sample" else "gap_ms"] == 230
+    if phase == "interval":
+        assert stats["sample_ms"] == 40
+    proc.kill.assert_called_once()
+    proc.wait.assert_called_once()

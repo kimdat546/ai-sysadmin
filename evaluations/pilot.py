@@ -140,6 +140,8 @@ def run(model, tool, prompt, flags, base, stats):
         while True:
             tick = time.monotonic()
             if tick - previous > 0.2:
+                stats["lag_phase"] = "startup" if previous == start else "interval"
+                stats["gap_ms"] = round((tick - previous) * 1000, 3)
                 raise RuntimeError("monitor lag")
             previous = tick
             done = proc.poll() is not None
@@ -162,7 +164,9 @@ def run(model, tool, prompt, flags, base, stats):
             guard(base, current, rss, time.monotonic() - start)
             base["swap"] = min(base["swap"], current["swap"])
             delay = time.monotonic() - tick
+            stats["sample_ms"] = round(delay * 1000, 3)
             if delay > 0.2:
+                stats["lag_phase"] = "sample"
                 raise RuntimeError("monitor lag")
             time.sleep(max(0, 0.1 - delay))
     finally:
