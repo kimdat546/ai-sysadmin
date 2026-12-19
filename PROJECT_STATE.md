@@ -103,3 +103,5 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## 20/12 · E480 rà offline
 [Chưa chứng minh trần cho toàn phiên SSH](docs/sessions/2026-12-20-e480-envelope.md). Giữ chặn audit, nối và suy luận.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac Qwen3-1.7B](docs/sessions/2026-12-20-mac17.md) dừng ở câu 1 do giám sát trễ (229,565 ms > 200 ms). Đã thu hồi, 0/6 đầu ra, chưa chấm được.

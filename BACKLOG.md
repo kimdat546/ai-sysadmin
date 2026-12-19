@@ -29,3 +29,5 @@ DONE ở V0.1 chỉ ghi nhận nghiệm thu kỹ thuật offline theo ủy quy�
 Mỗi ticket triển khai live phải ghi rõ prerequisite từ infrastructure; có thể làm offline trước. Khi thêm scope tạo ID mới, không tái sử dụng ID.
 
 SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/sessions/2026-12-20-e480-envelope.md).
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac Qwen3-1.7B](docs/sessions/2026-12-20-mac17.md) dừng ở câu 1 do giám sát trễ (229,565 ms > 200 ms). Đã thu hồi, 0/6 đầu ra, chưa chấm được.

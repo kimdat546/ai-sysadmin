@@ -111,3 +111,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - [E480 thiếu cpuset tại user manager](docs/sessions/2026-12-20-e480-scope.md). Kiểm tra SSH chỉ đọc, không tạo scope hay sửa wrapper.
 
 - [Rà nguồn gate E480 và mô phỏng ngân sách cả SSH](docs/sessions/2026-12-20-e480-envelope.md). Chỉ thêm fixture offline.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac Qwen3-1.7B](docs/sessions/2026-12-20-mac17.md) dừng ở câu 1 do giám sát trễ (229,565 ms > 200 ms). Đã thu hồi, 0/6 đầu ra, chưa chấm được.
