@@ -1,0 +1,286 @@
+"""Offline resource matching: where should a RAM/time-bound job run?
+
+Rule based, simulation only. Nothing here executes a job, contacts a network,
+or grants permission. Unknown is never converted to zero.
+"""
+import argparse
+import json
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.json_input import strict_json
+from app.registry import Slug, now_utc, MAX_BYTES
+
+MIB_PER_GB = 1024  # "GB" in a request means GiB (1024 MiB); stated in every report.
+RAM_UNIT_NOTE = "--ram-gb nhận GiB (1 GiB = 1024 MiB)"
+DEFAULT_MAX_AGE = timedelta(hours=24)  # same freshness rule as registry (>24h = stale)
+HEADROOM_PERCENT = 20  # proposed safety margin, overridable per job
+MIN_HEADROOM_MIB = 256
+Count = Annotated[int, Field(ge=0, le=2**31 - 1)]
+Amount = Annotated[int, Field(ge=0, le=2**63 - 1)]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+
+
+class CostModel(Strict):
+    """Marginal cost of one job on this machine, integer microunits of `currency`."""
+    basis: Literal["fixed_sunk", "metered", "unknown"]
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | None = None
+    rate_microunits_per_hour: Amount | None = None
+    fixed_monthly_microunits: Amount | None = None  # informational; paid regardless of this job
+
+    @model_validator(mode="after")
+    def coherent(self):
+        if self.basis == "metered" and (self.rate_microunits_per_hour is None or self.currency is None):
+            raise ValueError("metered cost needs rate and currency")
+        if self.basis != "metered" and self.rate_microunits_per_hour is not None:
+            raise ValueError("only metered costs may specify an hourly rate")
+        if self.fixed_monthly_microunits is not None and self.currency is None:
+            raise ValueError("monthly amount needs currency")
+        return self
+
+
+class Machine(Strict):
+    id: Slug
+    source: Literal["fixture", "sanitized-export"]
+    source_ref: Slug
+    observed_at: datetime
+    status: Literal["online", "offline", "unknown"]
+    ram_available_mib: Count | None
+    window_minutes: Count | None  # how long the host may be used; None = unknown
+    access: Literal["allow", "deny", "unknown"]  # observed permission, not a grant
+    cost: CostModel
+
+    @field_validator("observed_at")
+    @classmethod
+    def utc_only(cls, value):
+        if value.utcoffset() != timedelta(0):
+            raise ValueError("UTC timestamp required")
+        return value.astimezone(timezone.utc)
+
+
+class MachineSet(Strict):
+    machines: list[Machine] = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def unique(self):
+        if len({m.id for m in self.machines}) != len(self.machines):
+            raise ValueError("duplicate machine id")
+        return self
+
+
+class Job(Strict):
+    ram_mib: Annotated[int, Field(gt=0, le=2**31 - 1)]
+    minutes: Annotated[int, Field(gt=0, le=10080)]
+    headroom_percent: Annotated[int, Field(ge=0, le=100)] = HEADROOM_PERCENT
+    max_cost_microunits: Amount = 0  # budget; default is USD 0 incremental
+    max_cost_currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] = "USD"
+    max_age_seconds: Annotated[int, Field(gt=0, le=timedelta.max.days * 86400)] = int(DEFAULT_MAX_AGE.total_seconds())
+
+    @property
+    def required_mib(self):
+        return self.ram_mib + max(MIN_HEADROOM_MIB, -(-self.ram_mib * self.headroom_percent // 100))
+
+
+def load_machines(path: Path):
+    with path.open("rb") as handle:
+        raw = handle.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError("machine file too large")
+    return MachineSet.model_validate_json(strict_json(raw, max_bytes=MAX_BYTES)).machines
+
+
+def _estimate(machine: Machine, job: Job):
+    """Return (microunits|None, currency|None, note)."""
+    cost = machine.cost
+    if cost.basis == "fixed_sunk":
+        return 0, cost.currency or job.max_cost_currency, "chi phí cố định đã trả, phát sinh thêm 0 (không tính điện)"
+    if cost.basis == "metered":
+        micro = -(-cost.rate_microunits_per_hour * job.minutes // 60)  # round up
+        return micro, cost.currency, "tính theo giờ, làm tròn lên"
+    return None, cost.currency, "chưa rõ chi phí"
+
+
+def evaluate(machine: Machine, job: Job, now: datetime):
+    reasons = []
+    age = now - machine.observed_at
+    if age < timedelta(0):
+        reasons.append("future_observation")
+        freshness = "unknown"
+    elif age > timedelta(seconds=job.max_age_seconds):
+        reasons.append("stale")
+        freshness = "stale"
+    else:
+        freshness = "fresh"
+    if machine.access != "allow":
+        reasons.append("permission_denied" if machine.access == "deny" else "permission_unknown")
+    if machine.status != "online":
+        reasons.append("status_" + machine.status)
+    if machine.ram_available_mib is None:
+        reasons.append("ram_unknown")
+    elif machine.ram_available_mib < job.required_mib:
+        reasons.append("ram_insufficient")
+    if machine.window_minutes is None:
+        reasons.append("window_unknown")
+    elif machine.window_minutes < job.minutes:
+        reasons.append("window_too_short")
+    micro, currency, note = _estimate(machine, job)
+    if micro is None:
+        reasons.append("cost_unknown")
+    elif currency != job.max_cost_currency:
+        reasons.append("currency_mismatch")
+    elif micro > job.max_cost_microunits:
+        reasons.append("over_budget")
+    spare = None if machine.ram_available_mib is None else machine.ram_available_mib - job.required_mib
+    return {
+        "id": machine.id, "eligible": not reasons, "reasons": reasons,
+        "source": machine.source, "source_ref": machine.source_ref,
+        "observed_at": machine.observed_at.isoformat(), "age_seconds": age.total_seconds(),
+        "freshness": freshness, "status": machine.status, "access": machine.access,
+        "ram_available_mib": machine.ram_available_mib, "ram_spare_mib": spare,
+        "window_minutes": machine.window_minutes,
+        "cost": {"estimate_microunits": micro, "currency": currency, "basis": machine.cost.basis,
+                 "rate_microunits_per_hour": machine.cost.rate_microunits_per_hour,
+                 "note": note, "electricity_microunits": None, "fixed_monthly_microunits": machine.cost.fixed_monthly_microunits},
+    }
+
+
+def recommend(machines, job: Job, now: datetime):
+    if now.utcoffset() != timedelta(0):
+        raise ValueError("UTC now required")
+    rows = [evaluate(m, job, now) for m in machines]
+    eligible = sorted((r for r in rows if r["eligible"]),
+                      key=lambda r: (r["cost"]["estimate_microunits"], -r["ram_spare_mib"], r["id"]))
+    return {
+        "mode": "simulation", "executed": False, "as_of": now.isoformat(),
+        "ranking": [r["id"] for r in eligible],
+        "job": {"min_headroom_mib": MIN_HEADROOM_MIB, "headroom_mib": job.required_mib - job.ram_mib,
+                "ram_mib": job.ram_mib, "minutes": job.minutes, "headroom_percent": job.headroom_percent,
+                "required_mib_with_headroom": job.required_mib, "unit_note": RAM_UNIT_NOTE,
+                "max_cost_microunits": job.max_cost_microunits, "max_cost_currency": job.max_cost_currency,
+                "max_age_seconds": job.max_age_seconds},
+        "decision": "recommend" if eligible else "no_candidate",
+        "selected": eligible[0]["id"] if eligible else None,
+        "candidates": rows,
+    }
+
+
+REASON_VI = {
+    "stale": "dữ liệu cũ quá hạn", "future_observation": "thời điểm quan sát nằm trong tương lai",
+    "permission_denied": "quyền bị từ chối", "permission_unknown": "chưa rõ quyền (mặc định từ chối)",
+    "status_offline": "máy offline", "status_unknown": "chưa rõ trạng thái",
+    "ram_unknown": "chưa rõ RAM khả dụng", "ram_insufficient": "RAM khả dụng không đủ",
+    "window_unknown": "chưa rõ thời gian máy được dùng", "window_too_short": "thời gian dùng máy ngắn hơn yêu cầu",
+    "cost_unknown": "chưa rõ chi phí (không coi là 0)", "currency_mismatch": "khác đơn vị tiền tệ ngân sách",
+    "over_budget": "vượt ngân sách",
+}
+
+
+def _money(micro, currency):
+    return "chưa rõ" if micro is None else f"{micro // 1_000_000}.{micro % 1_000_000:06d} {currency} ({micro} microunit)"
+
+
+def render_vi(result):
+    job = result["job"]
+    lines = [
+        f"[MÔ PHỎNG – không chạy thật] {result['as_of']} · {job['unit_note']}",
+        f"Cần {job['ram_mib']} MiB trong {job['minutes']} phút. Dự phòng {job['headroom_percent']}% "
+        f"làm tròn lên, tối thiểu {job['min_headroom_mib']} MiB, áp dụng {job['headroom_mib']} MiB. "
+        f"Tổng cần {job['required_mib_with_headroom']} MiB.",
+        f"Ngân sách phát sinh {_money(job['max_cost_microunits'], job['max_cost_currency'])}. "
+        f"Tuổi dữ liệu tối đa {job['max_age_seconds']} giây.",
+        "Xếp hạng theo chi phí phát sinh tăng dần, rồi RAM dư giảm dần, rồi ID tăng dần. "
+        + (" > ".join(result["ranking"]) or "Không có máy đủ điều kiện."),
+    ]
+    if result["selected"]:
+        lines.append(f"Đề xuất chạy ở: {result['selected']}.")
+    else:
+        lines.append("Không có máy phù hợp: xếp hàng chờ hoặc bổ sung dữ liệu/quyền. Không tự thực thi.")
+    for c in result["candidates"]:
+        tag = "CHỌN" if c["id"] == result["selected"] else ("ĐỦ ĐIỀU KIỆN" if c["eligible"] else "LOẠI")
+        why = "; ".join(REASON_VI[r] for r in c["reasons"]) or "đủ RAM, dữ liệu mới, có quyền, trong ngân sách"
+        cost = c["cost"]
+        note = cost["note"]
+        if cost["basis"] == "metered":
+            rate = _money(cost["rate_microunits_per_hour"], cost["currency"])
+            note = f"{rate}/giờ × {job['minutes']} phút / 60, {note}"
+        ram = c["ram_available_mib"]
+        window = c["window_minutes"]
+        spare = c["ram_spare_mib"]
+        balance = "chưa rõ" if spare is None else f"{'thiếu' if spare < 0 else 'dư'} {abs(spare)} MiB"
+        access = {"allow": "cho phép", "deny": "từ chối", "unknown": "chưa rõ"}[c["access"]]
+        freshness = {"fresh": "còn hạn", "stale": "quá hạn", "unknown": "chưa rõ"}[c["freshness"]]
+        lines.extend([
+            f"- {c['id']} [{tag}] {why}.",
+            f"  RAM khả dụng {ram if ram is not None else 'chưa rõ'} MiB ({balance} so với tổng cần), "
+            f"thời gian cho phép {window if window is not None else 'chưa rõ'} phút.",
+            f"  Quyền ghi nhận {access}, nguồn {c['source']}/{c['source_ref']}, "
+            f"quan sát {c['observed_at']} (chênh lệch {c['age_seconds']} giây, {freshness}).",
+            f"  Phát sinh {_money(cost['estimate_microunits'], cost['currency'])} – {note}. "
+            f"Điện {_money(cost['electricity_microunits'], cost['currency'])}, "
+            f"phí tháng {_money(cost['fixed_monthly_microunits'], cost['currency'])} (tính riêng).",
+        ])
+    lines.append("Gợi ý ngoại tuyến từ dữ liệu giả lập hoặc đã làm sạch. Không cấp quyền hay xác nhận hóa đơn.")
+    return "\n".join(lines)
+
+
+def record_decision(db: Path, result):
+    """Append-only decision history in an explicitly chosen local SQLite file."""
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                     "as_of TEXT NOT NULL, decision TEXT NOT NULL, selected TEXT, payload TEXT NOT NULL)")
+        conn.execute("INSERT INTO decisions (as_of, decision, selected, payload) VALUES (?,?,?,?)",
+                     (result["as_of"], result["decision"], result["selected"],
+                      json.dumps(result, sort_keys=True, ensure_ascii=False)))
+
+
+def read_history(db: Path):
+    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        return [{"id": i, "as_of": a, "decision": d, "selected": s}
+                for i, a, d, s in conn.execute("SELECT id, as_of, decision, selected FROM decisions ORDER BY id")]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="AI-001 chọn máy ngoại tuyến (chỉ mô phỏng)")
+    parser.add_argument("--machines", type=Path)
+    parser.add_argument("--ram-gb", type=int, default=4, help=RAM_UNIT_NOTE)
+    parser.add_argument("--minutes", type=int, default=30)
+    parser.add_argument("--headroom-percent", type=int, default=HEADROOM_PERCENT)
+    parser.add_argument("--max-cost-microunits", type=int, default=0)
+    parser.add_argument("--now", help="Thời điểm ISO có múi giờ, mặc định dùng đồng hồ hệ thống")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--history", type=Path, help="Ghi thêm quyết định vào SQLite cục bộ")
+    parser.add_argument("--show-history", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.show_history:
+            if not args.history:
+                raise ValueError("--history required")
+            print(json.dumps(read_history(args.history), ensure_ascii=False))
+            return 0
+        if not args.machines:
+            raise ValueError("--machines required")
+        now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else now_utc()
+        if now.tzinfo is None:
+            raise ValueError("--now needs timezone")
+        job = Job(ram_mib=args.ram_gb * MIB_PER_GB, minutes=args.minutes,
+                  headroom_percent=args.headroom_percent, max_cost_microunits=args.max_cost_microunits)
+        result = recommend(load_machines(args.machines), job, now.astimezone(timezone.utc))
+        if args.history:
+            record_decision(args.history, result)
+        print(json.dumps(result, ensure_ascii=False) if args.json else render_vi(result))
+        return 0
+    except (OverflowError, OSError, ValueError, sqlite3.Error):
+        print(json.dumps({"error": "invalid_input_or_database"}) if args.json else "Dữ liệu đầu vào hoặc cơ sở dữ liệu không hợp lệ.")
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

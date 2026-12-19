@@ -1,0 +1,216 @@
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app import advisor
+from app.advisor import Job, Machine, evaluate, recommend, render_vi
+
+NOW = datetime(2026, 12, 19, 6, 0, tzinfo=timezone.utc)
+JOB = Job(ram_mib=4096, minutes=30)  # required 4096 + 820 = 4916 MiB
+
+
+def machine(**over):
+    base = {"id": "m1", "source": "fixture", "source_ref": "t", "observed_at": NOW - timedelta(minutes=5),
+            "status": "online", "ram_available_mib": 8192, "window_minutes": 60, "access": "allow",
+            "cost": {"basis": "fixed_sunk", "currency": "USD"}}
+    base.update(over)
+    return Machine.model_validate(base)
+
+
+def reasons(**over):
+    return evaluate(machine(**over), JOB, NOW)["reasons"]
+
+
+def test_headroom_unit():
+    assert JOB.required_mib == 4916
+
+
+def test_sufficient_selected():
+    r = recommend([machine()], JOB, NOW)
+    assert r["decision"] == "recommend" and r["selected"] == "m1"
+    assert r["executed"] is False and r["mode"] == "simulation"
+
+
+@pytest.mark.parametrize("over,reason", [
+    ({"ram_available_mib": None}, "ram_unknown"),
+    ({"window_minutes": None}, "window_unknown"),
+    ({"access": "unknown"}, "permission_unknown"),
+    ({"access": "deny"}, "permission_denied"),
+    ({"status": "unknown"}, "status_unknown"),
+    ({"status": "offline"}, "status_offline"),
+    ({"cost": {"basis": "unknown"}}, "cost_unknown"),
+    ({"ram_available_mib": 4915}, "ram_insufficient"),
+    ({"window_minutes": 29}, "window_too_short"),
+    ({"observed_at": NOW - timedelta(hours=24, seconds=1)}, "stale"),
+    ({"observed_at": NOW + timedelta(seconds=1)}, "future_observation"),
+    ({"cost": {"basis": "metered", "currency": "USD", "rate_microunits_per_hour": 2}}, "over_budget"),
+    ({"cost": {"basis": "metered", "currency": "EUR", "rate_microunits_per_hour": 0}}, "currency_mismatch"),
+])
+def test_rejections(over, reason):
+    assert reason in reasons(**over)
+    assert recommend([machine(**over)], JOB, NOW)["decision"] == "no_candidate"
+
+
+def test_boundaries_are_inclusive():
+    assert reasons(ram_available_mib=4916) == []
+    assert reasons(window_minutes=30) == []
+    assert reasons(observed_at=NOW - timedelta(hours=24)) == []
+    metered0 = {"basis": "metered", "currency": "USD", "rate_microunits_per_hour": 0}
+    assert reasons(cost=metered0) == []
+
+
+def test_metered_rounds_up_and_budget_equal_allowed():
+    job = Job(ram_mib=4096, minutes=30, max_cost_microunits=1)
+    row = evaluate(machine(cost={"basis": "metered", "currency": "USD", "rate_microunits_per_hour": 1}), job, NOW)
+    assert row["cost"]["estimate_microunits"] == 1 and row["eligible"]  # ceil(0.5)=1 == budget
+
+
+def test_unknown_cost_never_zero():
+    row = evaluate(machine(cost={"basis": "unknown"}), JOB, NOW)
+    assert row["cost"]["estimate_microunits"] is None and not row["eligible"]
+    assert "chưa rõ" in render_vi(recommend([machine(cost={"basis": "unknown"})], JOB, NOW))
+
+
+def test_missing_data_all_reasons_reported():
+    r = reasons(ram_available_mib=None, access="unknown", status="unknown", window_minutes=None,
+                cost={"basis": "unknown"}, observed_at=NOW - timedelta(days=9))
+    assert set(r) == {"ram_unknown", "permission_unknown", "status_unknown", "window_unknown", "cost_unknown", "stale"}
+
+
+def test_ranking_cost_then_spare_then_id():
+    free_small = machine(id="b", ram_available_mib=5000)
+    free_big = machine(id="a", ram_available_mib=9000)
+    paid = machine(id="c", cost={"basis": "metered", "currency": "USD", "rate_microunits_per_hour": 2})
+    job = Job(ram_mib=4096, minutes=30, max_cost_microunits=10)
+    assert recommend([paid, free_small, free_big], job, NOW)["selected"] == "a"
+    assert recommend([paid], job, NOW)["selected"] == "c"
+
+
+def test_validation_rejects_bad_input():
+    with pytest.raises(ValueError):
+        machine(observed_at=datetime(2026, 1, 1, tzinfo=timezone(timedelta(hours=7))))
+    with pytest.raises(ValueError):
+        machine(cost={"basis": "metered"})
+    with pytest.raises(ValueError):
+        machine(unexpected=1)
+    with pytest.raises(ValueError):
+        Job(ram_mib=0, minutes=30)
+    with pytest.raises(ValueError):
+        recommend([machine()], JOB, datetime(2026, 1, 1))
+
+
+def test_fixture_scenarios_via_cli(capsys):
+    args = ["--machines", "fixtures/machines.json", "--now", "2026-12-19T06:00:00Z", "--json"]
+    assert advisor.main(args) == 0
+    out = json.loads(capsys.readouterr().out)
+    by = {c["id"]: c for c in out["candidates"]}
+    assert out["ranking"] == ["demo-xeon", "demo-mini"]
+    assert out["selected"] == "demo-xeon"  # same cost 0, larger spare
+    assert by["demo-mini"]["eligible"] and by["demo-mini"]["ram_spare_mib"] == 204
+    assert by["demo-stale"]["reasons"] == ["stale"]
+    assert by["demo-unknown-ram"]["reasons"] == ["ram_unknown"]
+    assert by["demo-unknown-cost"]["reasons"] == ["cost_unknown"]
+    assert by["demo-denied"]["reasons"] == ["permission_denied"]
+    assert by["demo-small"]["reasons"] == ["ram_insufficient"]
+    assert by["demo-vps-metered"]["reasons"] == ["over_budget"]
+    assert by["demo-vps-metered"]["cost"]["rate_microunits_per_hour"] == 50000
+    assert out["job"]["unit_note"] == "--ram-gb nhận GiB (1 GiB = 1024 MiB)"
+
+
+def test_cli_metered_formula(capsys):
+    assert advisor.main(["--machines", "fixtures/machines.json", "--minutes", "15",
+                         "--now", "2026-12-19T06:00:00Z"]) == 0
+    assert "0.050000 USD (50000 microunit)/giờ × 15 phút / 60" in capsys.readouterr().out
+
+
+def test_ram_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        advisor.main(["--help"])
+    assert exc.value.code == 0
+    assert "--ram-gb nhận GiB (1 GiB = 1024 MiB)" in " ".join(capsys.readouterr().out.split())
+
+
+def test_default_clock_makes_historical_fixture_stale(capsys, monkeypatch):
+    monkeypatch.setattr(advisor, "now_utc", lambda: NOW + timedelta(days=2))
+    assert advisor.main(["--machines", "fixtures/machines.json", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["decision"] == "no_candidate" and out["selected"] is None
+
+
+def test_vietnamese_output(capsys):
+    assert advisor.main(["--machines", "fixtures/machines.json", "--now", "2026-12-19T06:00:00Z"]) == 0
+    text = capsys.readouterr().out
+    assert "MÔ PHỎNG" in text and "Đề xuất chạy ở: demo-xeon" in text
+    assert "dữ liệu cũ quá hạn" in text and "chưa rõ chi phí" in text and "MiB" in text
+
+
+def test_cli_errors_exit_2(tmp_path, capsys):
+    assert advisor.main(["--machines", str(tmp_path / "missing.json")]) == 2
+    bad = tmp_path / "b.json"
+    bad.write_text('{"machines": [], "machines": []}')
+    assert advisor.main(["--machines", str(bad)]) == 2
+    assert advisor.main(["--machines", "fixtures/machines.json", "--now", "2026-12-19T06:00:00"]) == 2
+    assert advisor.main(["--machines", "fixtures/machines.json", "--ram-gb", "0"]) == 2
+    assert advisor.main([]) == 2
+    dup = json.loads(open("fixtures/machines.json").read())
+    dup["machines"].append(dup["machines"][0])
+    d = tmp_path / "d.json"
+    d.write_text(json.dumps(dup))
+    assert advisor.main(["--machines", str(d), "--now", "2026-12-19T06:00:00Z"]) == 2
+
+
+def test_history_append_only(tmp_path, capsys):
+    db = tmp_path / "h.sqlite"
+    base = ["--machines", "fixtures/machines.json", "--now", "2026-12-19T06:00:00Z", "--history", str(db)]
+    assert advisor.main(base) == 0 and advisor.main(base + ["--minutes", "10081"]) == 2
+    assert advisor.main(base + ["--minutes", "9999"]) == 0
+    assert advisor.main(base) == 0
+    capsys.readouterr()
+    assert advisor.main(["--history", str(db), "--show-history"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert rows[1]["decision"] == "no_candidate" and rows[1]["selected"] is None
+    assert [r["id"] for r in rows] == [1, 2, 3] and rows[0]["selected"] == "demo-xeon"
+
+
+def test_no_execution_surface():
+    import app.advisor as mod
+    src = open(mod.__file__).read()
+    for banned in ("subprocess", "os.system", "socket", "urllib", "requests", "httpx"):
+        assert banned not in src
+
+
+@pytest.mark.parametrize("cost", [
+    {"basis": "fixed_sunk", "currency": "USD", "rate_microunits_per_hour": 1},
+    {"basis": "unknown", "currency": "USD", "rate_microunits_per_hour": 0},
+    {"basis": "fixed_sunk", "fixed_monthly_microunits": 0},
+    {"basis": "metered", "rate_microunits_per_hour": 1},
+])
+def test_conflicting_cost(cost):
+    with pytest.raises(ValueError):
+        machine(cost=cost)
+
+
+def test_floor_and_max_duration():
+    job = Job(ram_mib=1024, minutes=10080, headroom_percent=0)
+    row = machine(window_minutes=10080, ram_available_mib=1280)
+    result = recommend([row], job, NOW)
+    assert result["selected"] == "m1"
+    assert result["job"]["headroom_mib"] == 256
+    assert "áp dụng 256 MiB" in render_vi(result)
+
+
+def test_tie_and_monthly_fee():
+    fee = {"basis": "fixed_sunk", "currency": "USD", "fixed_monthly_microunits": 1234567}
+    result = recommend([machine(id="z"), machine(id="a", cost=fee)], JOB, NOW)
+    assert result["ranking"] == ["a", "z"]
+    text = render_vi(result)
+    assert "Điện chưa rõ, phí tháng 1.234567 USD" in text
+    assert "phí tháng chưa rõ" in text
+    assert "áp dụng 820 MiB" in text and "thời gian cho phép 60 phút" in text
+
+
+def test_fractional_freshness_edges():
+    tick = timedelta(microseconds=1)
+    assert reasons(observed_at=NOW + tick) == ["future_observation"]
+    assert reasons(observed_at=NOW - timedelta(days=1) - tick) == ["stale"]
