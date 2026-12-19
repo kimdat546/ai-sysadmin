@@ -435,3 +435,78 @@ def test_child_cost_counts_toward_lag(monkeypatch):
     assert stats["probe_ms"] == 195.000001
     assert len(stats["child"]) == 1
     assert requests == []
+
+
+@pytest.mark.parametrize("args", [
+    ["--model", "1.7B", "--question", "1"],
+    ["--model", "1.7B", "--diagnostic-512"],
+    ["--model", "1.7B", "--diagnostic-512", "--question", "2"],
+    ["--model", "0.6B", "--diagnostic-512", "--question", "1"],
+])
+def test_no_repack_scope(monkeypatch, tmp_path, args):
+    monkeypatch.setattr(p, "ROOT", tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        p.main([*args, "--diagnostic-no-repack"])
+    assert exc.value.code == 2
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("enabled,error", [
+    (False, None), (True, None), (True, "rss"), (True, "unknown option"),
+])
+def test_repack_completion(monkeypatch, tmp_path, capsys, enabled, error):
+    import hashlib
+    from unittest.mock import Mock
+
+    (tmp_path / "fixture").write_bytes(b"x")
+    monkeypatch.setattr(p, "ROOT", tmp_path)
+    monkeypatch.setattr(p, "HASHES", {})
+    monkeypatch.setattr(p, "MODELS", {"1.7B": ("fixture", hashlib.sha256(b"x").hexdigest())})
+    base = dict(pressure=1, available=5000, swap=1, load=3)
+    monkeypatch.setattr(p, "baseline", base.copy)
+    monkeypatch.setattr(p, "sample", base.copy)
+    monkeypatch.setattr(p.time, "sleep", lambda n: None)
+    monkeypatch.setattr(p.os, "set_blocking", Mock())
+    monkeypatch.setattr(p, "task_info", Mock(side_effect=[
+        p.TaskInfo(resident=36 << 20), p.TaskInfo(resident=1964 << 20)]))
+
+    def fake(code, output, stderr):
+        proc = Mock(pid=123, returncode=code)
+        proc.poll.return_value = code
+        proc.stdout.read.return_value = output
+        proc.stderr.read.return_value = stderr
+        proc.kill.side_effect = lambda: setattr(proc, "returncode", -9)
+        return proc
+
+    tokenizer = fake(0, b"[1]", b"")
+    completion = fake(None if error == "rss" else int(bool(error)), b"ok", (error or "").encode())
+    spawn = Mock(side_effect=[tokenizer, completion])
+    monkeypatch.setattr(p.subprocess, "Popen", spawn)
+    args = ["--model", "1.7B", "--question", "1", "--diagnostic-512"]
+    if enabled:
+        args.append("--diagnostic-no-repack")
+    if error:
+        with pytest.raises(RuntimeError, match=error):
+            p.main(args)
+    else:
+        p.main(args)
+    first, second = [call.args[0] for call in spawn.call_args_list]
+    assert "--no-repack" not in first
+    assert second.count("--no-repack") == int(enabled)
+    assert second[:4] == ["/usr/bin/sandbox-exec", "-p", p.PROFILE, str(p.BIN / "llama-completion")]
+    assert second[4:17] == ["--offline", "-m", str(tmp_path / "fixture"), "-t", "1", "-tb", "1",
+                            "-c", "512", "-ngl", "0", "--device", "none"]
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    row = rows[-2]
+    for entry in (rows[0], row):
+        assert entry.get("diagnostic_no_repack", False) is enabled
+    assert row.get("stop") == error
+    assert ("answer" in row) == (error is None)
+    assert not p.answered_indices(rows)
+    if error == "rss":
+        completion.kill.assert_called_once()
+        assert row["generation"]["peak"] == 2000
+    for proc in (tokenizer, completion):
+        proc.wait.assert_called_once()
+        proc.stdout.close.assert_called_once()
+        proc.stderr.close.assert_called_once()

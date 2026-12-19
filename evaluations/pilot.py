@@ -280,14 +280,20 @@ def main(argv=None):
                         help="Run one public question (1-based, default all)")
     parser.add_argument("--diagnostic-512", action="store_true",
                         help="Use context 512 for diagnostics only, excluded from coverage")
+    parser.add_argument("--diagnostic-no-repack", action="store_true",
+                        help="Disable completion weight repacking for the 1.7B question 1 diagnostic")
     args = parser.parse_args(argv)
+    if args.diagnostic_no_repack and not (
+            args.diagnostic_512 and args.model == "1.7B" and args.question == 1):
+        parser.error("--diagnostic-no-repack requires --diagnostic-512 --model 1.7B --question 1")
+    diagnostic = {"diagnostic_no_repack": True} if args.diagnostic_no_repack else {}
     context = DIAGNOSTIC_CONTEXT if args.diagnostic_512 else CONTEXT
     name = args.model
     if args.question is not None:
         indices = (args.question,)
     filename, digest = MODELS[name]
     model = ROOT / filename
-    print(json.dumps(dict(model="Qwen3-" + name, sha256=digest, context=context)), flush=True)
+    print(json.dumps(dict(model="Qwen3-" + name, sha256=digest, context=context, **diagnostic)), flush=True)
     with (ROOT / "pilot.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         baseline()
@@ -300,7 +306,8 @@ def main(argv=None):
         try:
             for index in indices:
                 question = QUESTIONS[index - 1]
-                row = dict(context=context, index=index, question=question, tokenizer={}, generation={})
+                row = dict(context=context, index=index, question=question, tokenizer={}, generation={},
+                           **diagnostic)
                 try:
                     start = time.monotonic_ns()
                     prompt = frame(question)
@@ -313,6 +320,7 @@ def main(argv=None):
                         "--seed", "42", "--temp", "0", "--no-warmup", "--no-kv-offload",
                         "--no-op-offload", "--no-context-shift", "--no-conversation",
                         "--no-display-prompt", "--simple-io", "--perf",
+                        *(["--no-repack"] if args.diagnostic_no_repack else []),
                     ], base, row["generation"], context)
                 except (RuntimeError, ValueError, OSError) as exc:
                     row["stop"] = str(exc)
