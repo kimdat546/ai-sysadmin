@@ -13,8 +13,8 @@ DONE ở V0.1 chỉ ghi nhận nghiệm thu kỹ thuật offline theo ủy quy�
 | SYS-008 | Existing MCP adapter | mock + read-only contract, no new transport unless justified | DONE — Mock chỉ đọc, chưa tích hợp live ([ma trận](evaluations/2026-12-19-v01-review.md)) |
 | SYS-009 | Tests | schema, stale, permission, unknown, regression; recorded result | DONE — 173 test mỗi runtime macOS 3.11–3.13 từ source và wheel ([ma trận](evaluations/2026-12-19-v01-review.md)) |
 | SYS-010 | Status report | sanitized report with source and timestamp | DONE — Nguồn, thời điểm và privacy trên fixture sạch ([ma trận](evaluations/2026-12-19-v01-review.md)) |
-| SYS-011 | Local collector & heartbeat | measured overhead; approved host; stale/offline | TODO |
-| SYS-012 | Cost tracker & dashboard | manual snapshots + authorized providers; quota units | TODO |
+| SYS-011 | Local collector & heartbeat | measured overhead; approved host; stale/offline | IN PROGRESS — CLI fixture đạt, chờ máy được duyệt và đo overhead |
+| SYS-012 | Cost tracker & dashboard | manual snapshots + authorized providers; quota units | IN PROGRESS — báo cáo snapshot đạt, chờ nguồn billing và quota được duyệt |
 | SYS-013 | V0.3 CPU model benchmark | peak RSS, latency, quality; no disruption | TODO |
 | SYS-014 | Advisor & RAG | grounded Vietnamese, constrained tools, abstain | TODO |
 | SYS-015 | Incident engine | rule baseline and labeled fixture metrics | TODO |

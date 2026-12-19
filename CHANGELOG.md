@@ -55,3 +55,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 ## 2026-12-19 — Hoàn tất kỹ thuật V0.1 offline
 - dbd7550 siết UTC registry và context, xác minh schema SQLite v1 trong giao dịch và ẩn đầu vào lỗi API/CLI. Thêm 25 ca hồi quy.
 - [173/173 mỗi lượt trên macOS arm64 3.11–3.13 từ source và wheel](evaluations/2026-12-19-v01-review.md). Đạt SYS-004–008/010 offline. Chưa release hoặc cho phép V0.2 live.
+
+## 2026-12-19 — V0.2 offline
+- Thêm CLI báo cáo tiếng Việt cho heartbeat, chi phí và hạn mức tổng hợp. Tái sử dụng hợp đồng V0.1, giữ nguyên registry và SQLite. [44 ca mới và 173 ca hồi quy](evaluations/2026-12-19-v02-offline.md).
