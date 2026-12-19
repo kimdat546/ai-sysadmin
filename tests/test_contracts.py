@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.api import create_app
 from app.contracts import costs, full_report, load_context, policies
@@ -92,12 +91,13 @@ def test_no_mixed_aggregation(tmp_path):
 
 
 @pytest.mark.parametrize("route", ["/health", "/resources", "/resources/demo-host", "/capabilities", "/costs", "/policies", "/report"])
-def test_auth_all_routes(db, route):
-    with TestClient(create_app(db, read_token=TOKEN, context_path=FIXTURE)) as client:
-        assert client.get(route).status_code == 401
-        assert client.get(route, headers={"Authorization": "Bearer wrong"}).status_code == 401
-        assert client.get(route, headers=[("Authorization", "Bearer " + TOKEN), ("Authorization", "Bearer wrong")]).status_code == 401
-        assert client.get(route, headers=HEADERS).status_code == 200
+@pytest.mark.anyio
+async def test_auth_all_routes(db, route, asgi_client):
+    async with asgi_client(create_app(db, read_token=TOKEN, context_path=FIXTURE)) as client:
+        assert (await client.get(route)).status_code == 401
+        assert (await client.get(route, headers={"Authorization": "Bearer wrong"})).status_code == 401
+        assert (await client.get(route, headers=[("Authorization", "Bearer " + TOKEN), ("Authorization", "Bearer wrong")])).status_code == 401
+        assert (await client.get(route, headers=HEADERS)).status_code == 200
 
 
 @pytest.mark.parametrize("token", ["", "short", "a" * 31 + " ", "é" * 32])
@@ -106,15 +106,16 @@ def test_bad_token(db, token):
         create_app(db, read_token=token)
 
 
-def test_new_api_and_cli(db, capsys):
+@pytest.mark.anyio
+async def test_new_api_and_cli(db, capsys, asgi_client):
     before = db.read_bytes()
-    with TestClient(create_app(db, read_token=TOKEN, context_path=FIXTURE), headers=HEADERS) as client:
-        assert len(client.get("/capabilities").json()) == 2
-        assert client.get("/costs").json()["billing_verified"] is False
-        assert client.get("/policies").json()["execution_enabled"] is False
-        assert client.get("/report").json()["financial_observations"]["aggregate"] is None
+    async with asgi_client(create_app(db, read_token=TOKEN, context_path=FIXTURE), headers=HEADERS) as client:
+        assert len((await client.get("/capabilities")).json()) == 2
+        assert (await client.get("/costs")).json()["billing_verified"] is False
+        assert (await client.get("/policies")).json()["execution_enabled"] is False
+        assert (await client.get("/report")).json()["financial_observations"]["aggregate"] is None
         for route in ("/capabilities", "/costs", "/policies", "/report"):
-            assert client.post(route, json={}).status_code == 405
+            assert (await client.post(route, json={})).status_code == 405
     assert db.read_bytes() == before
     for command in ("capabilities", "costs", "policies", "report"):
         assert main(["--db", str(db), "--context", str(FIXTURE), command]) == 0

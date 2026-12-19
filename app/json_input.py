@@ -14,8 +14,8 @@ def _unique(pairs):
     return result
 
 
-def _integer(value):
-    if len(value.lstrip("-")) > 20:
+def _integer(value, digits):
+    if len(value.lstrip("-")) > digits:
         raise ValueError("JSON integer too large")
     return int(value)
 
@@ -31,7 +31,7 @@ def _constant(value):
     raise ValueError("nonfinite JSON number")
 
 
-def strict_json(raw, *, max_bytes):
+def strict_json(raw, *, max_bytes, integer_digits=20):
     """Normalize valid UTF-8 JSON; reject ambiguous or excessively deep input."""
     try:
         if isinstance(raw, str):
@@ -39,7 +39,7 @@ def strict_json(raw, *, max_bytes):
         if not isinstance(raw, bytes) or len(raw) > max_bytes:
             raise ValueError("JSON input too large or invalid type")
         parsed = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique,
-                            parse_int=_integer, parse_float=_finite, parse_constant=_constant)
+                            parse_int=lambda token: _integer(token, integer_digits), parse_float=_finite, parse_constant=_constant)
         stack = [(parsed, 1)]
         while stack:
             value, depth = stack.pop()

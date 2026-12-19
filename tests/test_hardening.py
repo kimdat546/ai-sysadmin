@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.api import create_app
 from app.contracts import costs, full_report, load_context
@@ -43,7 +42,8 @@ def test_accumulated_limit_and_atomic_rollback(db, tmp_path):
 
 
 @pytest.mark.parametrize("corruption", ["oversize", "wrong-id", "too-many"])
-def test_reject_invalid_database(db, corruption):
+@pytest.mark.anyio
+async def test_reject_invalid_database(db, corruption, asgi_client):
     with sqlite3.connect(db) as conn:
         payload = conn.execute("SELECT payload FROM resources WHERE id='demo-host'").fetchone()[0]
         if corruption == "oversize":
@@ -55,8 +55,8 @@ def test_reject_invalid_database(db, corruption):
     with pytest.raises(ValueError):
         query_resources(db, now=NOW)
     token = secrets.token_urlsafe(32)
-    with TestClient(create_app(db, read_token=token), headers={"Authorization": "Bearer " + token}) as client:
-        assert client.get("/resources").status_code == 503
+    async with asgi_client(create_app(db, read_token=token), headers={"Authorization": "Bearer " + token}) as client:
+        assert (await client.get("/resources")).status_code == 503
 
 
 @pytest.mark.parametrize("group,field,value", [
@@ -64,7 +64,8 @@ def test_reject_invalid_database(db, corruption):
     ("costs", "provider", "missing"),
     ("quotas", "provider", "demo-host"),
 ])
-def test_references_fail_closed(db, tmp_path, capsys, group, field, value):
+@pytest.mark.anyio
+async def test_references_fail_closed(db, tmp_path, capsys, group, field, value, asgi_client):
     raw = json.loads((ROOT / "fixtures/context.json").read_text())
     raw[group][0][field] = value
     path = write(tmp_path / "context.json", raw)
@@ -72,9 +73,9 @@ def test_references_fail_closed(db, tmp_path, capsys, group, field, value):
         full_report(db, load_context(path, now=NOW), now=NOW)
     token = secrets.token_urlsafe(32)
     before = db.read_bytes()
-    with TestClient(create_app(db, read_token=token, context_path=path), headers={"Authorization": "Bearer " + token}) as client:
+    async with asgi_client(create_app(db, read_token=token, context_path=path), headers={"Authorization": "Bearer " + token}) as client:
         for route in ("costs", "policies", "report"):
-            response = client.get("/" + route)
+            response = await client.get("/" + route)
             assert response.status_code == 503
             assert response.json() == {"detail": "registry unavailable"}
     for command in ("costs", "policies", "report"):
@@ -83,14 +84,15 @@ def test_references_fail_closed(db, tmp_path, capsys, group, field, value):
     assert db.read_bytes() == before
 
 
-def test_reference_rechecked_after_import(db, tmp_path):
+@pytest.mark.anyio
+async def test_reference_rechecked_after_import(db, tmp_path, asgi_client):
     token = secrets.token_urlsafe(32)
     raw = json.loads((ROOT / "fixtures/resources.json").read_text())
     raw["resources"][1].update(type="host", observed_at="2025-01-01T01:00:00Z")
-    with TestClient(create_app(db, read_token=token, context_path=ROOT / "fixtures/context.json"), headers={"Authorization": "Bearer " + token}) as client:
-        assert client.get("/costs").status_code == 200
+    async with asgi_client(create_app(db, read_token=token, context_path=ROOT / "fixtures/context.json"), headers={"Authorization": "Bearer " + token}) as client:
+        assert (await client.get("/costs")).status_code == 200
         import_snapshot(db, write(tmp_path / "changed.json", raw), now=NOW)
-        assert client.get("/costs").status_code == 503
+        assert (await client.get("/costs")).status_code == 503
 
 
 @pytest.mark.parametrize("instant,period,expiry", [

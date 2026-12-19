@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from app.json_input import strict_json
 from app.registry import Slug, now_utc, MAX_BYTES
@@ -153,6 +153,14 @@ def evaluate(machine: Machine, job: Job, now: datetime):
     }
 
 
+def job_summary(job: Job):
+    return {"min_headroom_mib": MIN_HEADROOM_MIB, "headroom_mib": job.required_mib - job.ram_mib,
+            "ram_mib": job.ram_mib, "minutes": job.minutes, "headroom_percent": job.headroom_percent,
+            "required_mib_with_headroom": job.required_mib, "unit_note": "RAM tính bằng MiB",
+            "max_cost_microunits": job.max_cost_microunits, "max_cost_currency": job.max_cost_currency,
+            "max_age_seconds": job.max_age_seconds}
+
+
 def recommend(machines, job: Job, now: datetime):
     if now.utcoffset() != timedelta(0):
         raise ValueError("UTC now required")
@@ -162,11 +170,7 @@ def recommend(machines, job: Job, now: datetime):
     return {
         "mode": "simulation", "executed": False, "as_of": now.isoformat(),
         "ranking": [r["id"] for r in eligible],
-        "job": {"min_headroom_mib": MIN_HEADROOM_MIB, "headroom_mib": job.required_mib - job.ram_mib,
-                "ram_mib": job.ram_mib, "minutes": job.minutes, "headroom_percent": job.headroom_percent,
-                "required_mib_with_headroom": job.required_mib, "unit_note": "RAM tính bằng MiB",
-                "max_cost_microunits": job.max_cost_microunits, "max_cost_currency": job.max_cost_currency,
-                "max_age_seconds": job.max_age_seconds},
+        "job": job_summary(job),
         "decision": "recommend" if eligible else "no_candidate",
         "selected": eligible[0]["id"] if eligible else None,
         "candidates": rows,
@@ -232,47 +236,104 @@ def render_vi(result):
     return "\n".join(lines)
 
 
+HISTORY_SCHEMA = (
+    "CREATE TABLE decisions (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+    "as_of TEXT NOT NULL, decision TEXT NOT NULL, selected TEXT, payload TEXT NOT NULL)"
+)
+
+
+def check_history(conn, *, create=False):
+    objects = conn.execute("SELECT sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT 2").fetchall()
+    if conn.execute("PRAGMA user_version").fetchone()[0] != 0:
+        raise ValueError("unexpected database version")
+    if create and not objects:
+        conn.execute(HISTORY_SCHEMA)
+    elif objects != [(HISTORY_SCHEMA,)]:
+        raise ValueError("expected dedicated decision history")
+
+
 def record_decision(db: Path, result):
-    """Append-only decision history in an explicitly chosen local SQLite file."""
-    with closing(sqlite3.connect(db)) as conn, conn:
-        conn.execute("CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-                     "as_of TEXT NOT NULL, decision TEXT NOT NULL, selected TEXT, payload TEXT NOT NULL)")
+    """Append only to a dedicated history, never to the resource registry."""
+    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=rwc", uri=True)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        check_history(conn, create=True)
         conn.execute("INSERT INTO decisions (as_of, decision, selected, payload) VALUES (?,?,?,?)",
                      (result["as_of"], result["decision"], result["selected"],
                       json.dumps(result, sort_keys=True, ensure_ascii=False)))
 
 
+def history_job(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("invalid job")
+    job = Job.model_validate({k: raw[k] for k in Job.model_fields if k in raw})
+    expected = job_summary(job)
+    if "ram_flag" in raw:
+        flag, value = raw["ram_flag"], raw.get("ram_value")
+        if (flag not in (None, "--ram-gb", "--ram-gib", "--ram-decimal-gb")
+                or type(value) is not int or value <= 0 or (flag is None and value != 4)):
+            raise ValueError("invalid RAM input")
+        expected.update(ram_details(flag, value))
+        if -(-expected["ram_bytes"] // BYTES_PER_MIB) != job.ram_mib:
+            raise ValueError("inconsistent RAM")
+    elif raw.get("unit_note") == RAM_UNIT_NOTE:
+        expected["unit_note"] = RAM_UNIT_NOTE  # pre-decimal CLI
+    if json.dumps(expected, sort_keys=True) != json.dumps(raw, sort_keys=True):
+        raise ValueError("invalid job summary")
+    return expected
+
+
 def read_history(db: Path):
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        conn.execute("BEGIN")
+        check_history(conn)
         rows = []
-        query = ("SELECT id, as_of, decision, selected, "
-                 "CASE WHEN json_type(payload, '$.job') = 'object' THEN json_extract(payload, '$.job') END "
-                 "FROM decisions ORDER BY id")
-        for i, a, d, selected, raw_job in conn.execute(query):
-            if raw_job is None:
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_BYTES)
+        for i, a, d, selected, payload in conn.execute(
+                "SELECT id, as_of, decision, selected, payload FROM decisions ORDER BY id"):
+            # Only stored estimates can reach 22 digits at the maximum rate and duration.
+            data = json.loads(strict_json(payload, max_bytes=MAX_BYTES, integer_digits=22))
+            if (not isinstance(data, dict) or data.get("mode") != "simulation"
+                    or data.get("executed") is not False or i <= 0
+                    or not isinstance(a, str) or datetime.fromisoformat(a).utcoffset() != timedelta(0)
+                    or datetime.fromisoformat(a).isoformat() != a
+                    or d not in ("recommend", "no_candidate") or (selected is None) != (d == "no_candidate")
+                    or any(k not in data or data[k] != v for k, v in (("as_of", a), ("decision", d), ("selected", selected)))):
                 raise ValueError("invalid decision")
-            job = json.loads(strict_json(raw_job, max_bytes=MAX_BYTES))
-            rows.append({"id": i, "as_of": a, "decision": d, "selected": selected, "job": job})
+            if selected is not None:
+                TypeAdapter(Slug).validate_python(selected, strict=True)
+            rows.append({"id": i, "as_of": a, "decision": d, "selected": selected,
+                         "job": history_job(data.get("job"))})
         return rows
 
 
 def ram_input(args):
     if args.ram_decimal_gb is not None:
-        flag, value, unit = "--ram-decimal-gb", args.ram_decimal_gb, "GB"
+        flag, value = "--ram-decimal-gb", args.ram_decimal_gb
     elif args.ram_gib is not None:
-        flag, value, unit = "--ram-gib", args.ram_gib, "GiB"
+        flag, value = "--ram-gib", args.ram_gib
     else:
         flag = "--ram-gb" if args.ram_gb is not None else None
-        value, unit = (args.ram_gb if flag else 4), "GiB"
+        value = args.ram_gb if flag else 4
         print(f"Cảnh báo: {flag or 'Không có cờ RAM, mặc định'} dùng {value} GiB. "
               "Dùng --ram-gib cho GiB hoặc --ram-decimal-gb cho GB thập phân.", file=sys.stderr)
+    return ram_details(flag, value)
+
+
+def ram_details(flag, value):
+    unit = "GB" if flag == "--ram-decimal-gb" else "GiB"
     size = value * (10**9 if unit == "GB" else 2**30)
     note = f"{flag or 'Mặc định (không có cờ RAM)'} {value} {unit} = {size} byte, làm tròn lên MiB"
     return {"ram_flag": flag, "ram_value": value, "ram_unit": unit, "ram_bytes": size, "unit_note": note}
 
 
+class AdvisorParser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse normally echoes malformed arguments, which may contain private data.
+        self.exit(2, "Tham số không hợp lệ. Dùng --help để xem hướng dẫn.\n")
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(allow_abbrev=False, description="AI-001 chọn máy ngoại tuyến (chỉ mô phỏng)")
+    parser = AdvisorParser(allow_abbrev=False, description="AI-001 chọn máy ngoại tuyến (chỉ mô phỏng)")
     parser.add_argument("--machines", type=Path)
     ram = parser.add_mutually_exclusive_group()
     ram.add_argument("--ram-decimal-gb", type=int, help="1 GB = 1000000000 byte")
@@ -294,7 +355,7 @@ def main(argv=None):
             return 0
         if not args.machines:
             raise ValueError("--machines required")
-        now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else now_utc()
+        now = datetime.fromisoformat(args.now) if args.now is not None else now_utc()
         if now.tzinfo is None:
             raise ValueError("--now needs timezone")
         ram = ram_input(args)

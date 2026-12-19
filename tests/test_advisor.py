@@ -1,4 +1,7 @@
 import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -153,7 +156,7 @@ def test_cli_errors_exit_2(tmp_path, capsys):
     assert advisor.main(["--machines", "fixtures/machines.json", "--now", "2026-12-19T06:00:00"]) == 2
     assert advisor.main(["--machines", "fixtures/machines.json", "--ram-gb", "0"]) == 2
     assert advisor.main([]) == 2
-    dup = json.loads(open("fixtures/machines.json").read())
+    dup = json.loads(Path("fixtures/machines.json").read_text())
     dup["machines"].append(dup["machines"][0])
     d = tmp_path / "d.json"
     d.write_text(json.dumps(dup))
@@ -175,7 +178,7 @@ def test_history_append_only(tmp_path, capsys):
 
 def test_no_execution_surface():
     import app.advisor as mod
-    src = open(mod.__file__).read()
+    src = Path(mod.__file__).read_text()
     for banned in ("subprocess", "os.system", "socket", "urllib", "requests", "httpx"):
         assert banned not in src
 
@@ -281,3 +284,63 @@ def test_decimal_ram_one_mib_short(tmp_path, capsys):
     assert result["selected"] is None
     assert result["candidates"][0]["ram_spare_mib"] == -1
     assert result["candidates"][0]["reasons"] == ["ram_insufficient"]
+
+
+def test_registry_is_not_history(tmp_path):
+    from app.registry import import_snapshot
+
+    db = tmp_path / "registry.sqlite"
+    import_snapshot(db, Path("fixtures/resources.json"), now=NOW)
+    before = db.read_bytes()
+    with pytest.raises(ValueError):
+        advisor.record_decision(db, recommend([machine()], JOB, NOW))
+    assert db.read_bytes() == before
+
+
+def test_history_read_missing(tmp_path):
+    db = tmp_path / "missing.sqlite"
+    assert advisor.main(["--show-history", "--history", str(db)]) == 2
+    assert not db.exists()
+
+
+@pytest.mark.parametrize("change", [
+    {"unit_note": "private-marker"}, {"extra": "private-marker"},
+    {"required_mib_with_headroom": 1}, {"minutes": True}, {"ram_bytes": 1234},
+])
+def test_corrupt_summary_fails_closed(tmp_path, capsys, change):
+    db = tmp_path / "history.sqlite"
+    result = recommend([machine()], JOB, NOW)
+    result["job"].update(advisor.ram_details("--ram-gib", 4))
+    result["job"].update(change)
+    advisor.record_decision(db, result)
+    before = db.read_bytes()
+    assert advisor.main(["--show-history", "--history", str(db), "--json"]) == 2
+    assert json.loads(capsys.readouterr().out) == {"error": "invalid_input_or_database"}
+    assert db.read_bytes() == before
+
+
+@pytest.mark.parametrize("field,value", [
+    ("selected", "other"), ("decision", "no_candidate"), ("executed", True), ("mode", "other"),
+])
+def test_history_rejects_inconsistent_decision(tmp_path, field, value):
+    db = tmp_path / "history.sqlite"
+    result = recommend([machine()], JOB, NOW)
+    advisor.record_decision(db, result)
+    result[field] = value
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE decisions SET payload=?", (json.dumps(result),))
+    with pytest.raises(ValueError):
+        advisor.read_history(db)
+
+
+def test_no_argument_echo(capsys):
+    with pytest.raises(SystemExit) as exc:
+        advisor.main(["--minutes", "private-marker"])
+    assert exc.value.code == 2
+    assert "private-marker" not in capsys.readouterr().err
+
+
+def test_empty_now_does_not_use_wall_clock(tmp_path):
+    db = tmp_path / "history.sqlite"
+    assert advisor.main(["--machines", "fixtures/machines.json", "--now", "", "--history", str(db)]) == 2
+    assert not db.exists()

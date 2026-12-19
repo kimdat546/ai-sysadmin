@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.api import create_app
 from app.contracts import full_report, load_context
@@ -51,7 +50,8 @@ def test_malformed_boundaries(db, tmp_path, capsys, raw):
 
 
 @pytest.mark.parametrize("kind", ["duplicate", "oversized", "blob"])
-def test_existing_payload_rejected_on_read_and_import(db, kind):
+@pytest.mark.anyio
+async def test_existing_payload_rejected_on_read_and_import(db, kind, asgi_client):
     with closing(sqlite3.connect(db)) as conn, conn:
         raw = conn.execute("SELECT payload FROM resources WHERE id='demo-host'").fetchone()[0]
         bad = {"duplicate": raw[:-1] + ',"status":"online"}',
@@ -63,8 +63,8 @@ def test_existing_payload_rejected_on_read_and_import(db, kind):
     with pytest.raises(ValueError):
         import_snapshot(db, RESOURCES, now=NOW)
     token = secrets.token_urlsafe(32)
-    with TestClient(create_app(db, read_token=token), headers={"Authorization": "Bearer " + token}) as client:
-        assert client.get("/report").status_code == 503
+    async with asgi_client(create_app(db, read_token=token), headers={"Authorization": "Bearer " + token}) as client:
+        assert (await client.get("/report")).status_code == 503
     assert db.read_bytes() == before
 
 

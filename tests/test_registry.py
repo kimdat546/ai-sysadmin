@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.api import create_app
 from app.registry import import_snapshot, main, query_resources, report
@@ -76,23 +75,25 @@ def test_unknown_and_stale(db):
     assert report(db, now=NOW)["execution_enabled"] is False
 
 
-def test_read_does_not_create(tmp_path):
+@pytest.mark.anyio
+async def test_read_does_not_create(tmp_path, asgi_client):
     missing = tmp_path / "missing.sqlite"
-    with TestClient(create_app(missing, read_token=TOKEN), headers=HEADERS) as client:
-        assert client.get("/health").status_code == 503
+    async with asgi_client(create_app(missing, read_token=TOKEN), headers=HEADERS) as client:
+        assert (await client.get("/health")).status_code == 503
     assert not missing.exists()
 
 
-def test_api_read_only(db):
+@pytest.mark.anyio
+async def test_api_read_only(db, asgi_client):
     before = db.read_bytes()
-    with TestClient(create_app(db, read_token=TOKEN), headers=HEADERS) as client:
-        assert client.get("/health").json()["status"] == "ok"
-        assert len(client.get("/resources").json()) == 2
-        assert client.get("/resources/demo-host").status_code == 200
-        assert client.get("/resources/missing").status_code == 404
-        assert client.get("/report").json()["billing"] is None
-        assert client.post("/resources", json={}).status_code == 405
-        assert client.delete("/resources/demo-host").status_code == 405
+    async with asgi_client(create_app(db, read_token=TOKEN), headers=HEADERS) as client:
+        assert (await client.get("/health")).json()["status"] == "ok"
+        assert len((await client.get("/resources")).json()) == 2
+        assert (await client.get("/resources/demo-host")).status_code == 200
+        assert (await client.get("/resources/missing")).status_code == 404
+        assert (await client.get("/report")).json()["billing"] is None
+        assert (await client.post("/resources", json={})).status_code == 405
+        assert (await client.delete("/resources/demo-host")).status_code == 405
     assert db.read_bytes() == before
 
 
