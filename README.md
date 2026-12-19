@@ -45,3 +45,9 @@ CLI chỉ đọc một lô tổng hợp trong bộ nhớ. Tối đa 1 MB và 1.0
 [Bằng chứng và giới hạn](evaluations/2026-12-19-v02-offline.md)
 
 [Đề xuất MCP offline và điều kiện tích hợp](docs/SYS-023.md)
+
+### SYS-014 · Tra cứu hướng dẫn giả lập từ gốc repo
+
+    python -m app.retrieval "Bàn giao ca cần ghi gì?" --now 2026-12-19T06:00:00Z
+
+Xem status trước khi dùng dẫn chứng. Khi thiếu căn cứ, các đoạn còn hiển thị chỉ để đối chiếu. [Nguồn giả lập, giới hạn và cách kiểm thử](evaluations/2026-12-19-retrieval.md).

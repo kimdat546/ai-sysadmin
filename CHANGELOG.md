@@ -70,3 +70,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-19 — Diễn tập SYS-013
 - Thêm [công cụ đo mô phỏng và kiểm thử](evaluations/2026-12-19-cpu.md) cho lượt lạnh, ấm, nạp, làm nóng, thống kê độ trễ, RSS và dừng theo ngân sách giả.
+
+## 2026-12-19 — Truy xuất SYS-014
+- Thêm CLI tiếng Việt, năm đoạn giả lập công khai và [kiểm thử nguồn, độ mới, xung đột, giới hạn token giả](evaluations/2026-12-19-retrieval.md).

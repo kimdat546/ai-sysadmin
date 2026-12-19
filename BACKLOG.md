@@ -16,7 +16,7 @@ DONE ở V0.1 chỉ ghi nhận nghiệm thu kỹ thuật offline theo ủy quy�
 | SYS-011 | Local collector & heartbeat | measured overhead; approved host; stale/offline | IN PROGRESS — Đã rà nguồn và tín hiệu mô phỏng, chờ máy được duyệt và đo overhead |
 | SYS-012 | Cost tracker & dashboard | manual snapshots + authorized providers; quota units | IN PROGRESS — Đã rà định danh khoản và phạm vi quỹ offline, chờ nguồn billing và quota được duyệt |
 | SYS-013 | V0.3 CPU model benchmark | peak RSS, latency, quality; no disruption | IN PROGRESS — [Chuẩn bị đề kín](evaluations/2026-12-19-heldout.md), [đã tự thử công cụ đo](evaluations/2026-12-19-cpu.md), chưa benchmark |
-| SYS-014 | Advisor & RAG | grounded Vietnamese, constrained tools, abstain | IN PROGRESS — [Đã rà 27 nhãn và thử trình chấm kín](evaluations/2026-12-19-heldout.md), chưa RAG hoặc đánh giá model |
+| SYS-014 | Advisor & RAG | grounded Vietnamese, constrained tools, abstain | IN PROGRESS — [Đã rà 27 nhãn và thử trình chấm kín](evaluations/2026-12-19-heldout.md), [đã thử truy xuất fixture](evaluations/2026-12-19-retrieval.md), chưa tích hợp sinh hoặc đánh giá model |
 | SYS-015 | Incident engine | rule baseline and labeled fixture metrics | TODO |
 | SYS-016 | Scheduler | dry-run placement and deny tests | TODO |
 | SYS-017 | Gateway | provider adapter and budget tests | TODO |
