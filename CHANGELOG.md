@@ -115,3 +115,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · SYS-013/014 còn mở. [Mac Qwen3-1.7B](docs/sessions/2026-12-20-mac17.md) dừng ở câu 1 do giám sát trễ (229,565 ms > 200 ms). Đã thu hồi, 0/6 đầu ra, chưa chấm được.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Rà trễ Mac offline](docs/sessions/2026-12-20-mac-wait.md), tách mốc sau chờ và dừng sớm khi I/O vượt ngân sách. 139 test đạt trên từng Python 3.11–3.13. Chưa xác định nguyên nhân trễ thức, chưa thử lại model.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac Qwen3-1.7B dừng khi chờ](docs/sessions/2026-12-20-mac17-preflight.md) do tải tăng hơn 2. Chưa chạy model, 0/6 đầu ra, chưa chấm. Kiểm tra phục hồi đạt ngưỡng dừng.
