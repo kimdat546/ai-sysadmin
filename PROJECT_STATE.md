@@ -44,5 +44,8 @@ Từ 384bbc0, rà khớp 27/27 nhãn công khai bằng phép tính riêng. Tập
 ## Checkpoint 19/12 · diễn tập SYS-013
 15d83a4 đạt 326/326 mỗi bản Python 3.11–3.13 với -W error. [Tự thử bằng sự kiện giả](evaluations/2026-12-19-cpu.md). SYS-013/014 đang triển khai, chưa đo model. V0.2 live và SYS-023 vẫn bị chặn. [Handoff](docs/sessions/2026-12-19-cpu.md).
 
-## Checkpoint hiện hành 19/12 · truy xuất SYS-014
+## Checkpoint 19/12 · truy xuất SYS-014
 71a151a đạt 362/362 trên từng Python 3.11–3.13 với -W error. [Bằng chứng](evaluations/2026-12-19-retrieval.md) và [handoff](docs/sessions/2026-12-19-retrieval.md). SYS-013/014 đang triển khai. Chưa benchmark hoặc đánh giá sinh. V0.2 live và SYS-023 vẫn bị chặn.
+
+## Checkpoint hiện hành 19/12 · rà độ phù hợp SYS-014
+12e12ce đạt 393/393 mỗi bản Python 3.11–3.13 với -W error. [Rà bốn chủ đề](evaluations/2026-12-19-retrieval.md) và [handoff](docs/sessions/2026-12-19-retrieval-review.md). SYS-013/014 đang triển khai, chưa đánh giá sinh. V0.2 live và SYS-023 vẫn bị chặn.

@@ -73,3 +73,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-19 — Truy xuất SYS-014
 - Thêm CLI tiếng Việt, năm đoạn giả lập công khai và [kiểm thử nguồn, độ mới, xung đột, giới hạn token giả](evaluations/2026-12-19-retrieval.md).
+
+## 2026-12-19 — Rà truy xuất SYS-014
+- Hỗ trợ câu hỏi tương đương về nội dung bàn giao có hoặc không dấu. Giới hạn mẫu theo từng chủ đề và thêm [31 ca hồi quy](evaluations/2026-12-19-retrieval.md).
