@@ -17,3 +17,5 @@ Ngày 2026-12-19. Giai đoạn Sprint 0 review song song V0.1 offline developmen
 Live telemetry, RAM khả dụng, thông tin Xeon, billing/quota, quyền kết nối và thực thi chưa đầy đủ; xem infrastructure mới nhất. Các blocker chỉ ngăn việc live tương ứng, không ngăn thiết kế/fixture offline. Không có số liệu benchmark.
 ## Handoff
 [2026-12-18 INIT](docs/sessions/2026-12-18-init.md); [ADR-0001](docs/decisions/ADR-0001-persistent-context.md); [ADR-0002](docs/decisions/ADR-0002-cpu-first.md). [INIT recovery test](docs/sessions/2026-12-18-init-recovery.md). [V0.1 offline handoff](docs/sessions/2026-12-18-v01-offline.md). [V0.1 contracts handoff](docs/sessions/2026-12-18-v01-contracts.md). [V0.1 hardening handoff](docs/sessions/2026-12-18-v01-hardening.md). [V0.1 recovery handoff](docs/sessions/2026-12-18-v01-recovery.md). Cập nhật file này theo checkpoint.
+
+[Handoff mới nhất về RAM](docs/sessions/2026-12-19-v01-ram.md) cập nhật SYS-021/022. Nghiệm thu offline dùng 4 GB trong 30 phút, 121 test đạt, chờ review.

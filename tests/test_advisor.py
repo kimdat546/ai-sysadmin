@@ -115,7 +115,7 @@ def test_fixture_scenarios_via_cli(capsys):
     assert by["demo-small"]["reasons"] == ["ram_insufficient"]
     assert by["demo-vps-metered"]["reasons"] == ["over_budget"]
     assert by["demo-vps-metered"]["cost"]["rate_microunits_per_hour"] == 50000
-    assert out["job"]["unit_note"] == "--ram-gb nhận GiB (1 GiB = 1024 MiB)"
+    assert out["job"]["ram_flag"] is None and out["job"]["ram_unit"] == "GiB"
 
 
 def test_cli_metered_formula(capsys):
@@ -214,3 +214,49 @@ def test_fractional_freshness_edges():
     tick = timedelta(microseconds=1)
     assert reasons(observed_at=NOW + tick) == ["future_observation"]
     assert reasons(observed_at=NOW - timedelta(days=1) - tick) == ["stale"]
+
+
+@pytest.mark.parametrize("flag", ["--ram-decimal-gb", "--ram-gib", "--ram-gb", None])
+def test_ram_roundtrip(flag, tmp_path, capsys):
+    db = tmp_path / "history.db"
+    old = recommend([machine()], JOB, NOW)
+    old["job"]["unit_note"] = advisor.RAM_UNIT_NOTE
+    advisor.record_decision(db, old)
+    path = tmp_path / "machines.json"
+    path.write_text(advisor.MachineSet(machines=[machine(ram_available_mib=4578)]).model_dump_json())
+    args = ["--machines", str(path), "--now", NOW.isoformat(), "--minutes", "30"]
+    if flag:
+        args.extend([flag, "4"])
+    assert advisor.main(args + ["--json", "--history", str(db)]) == 0
+    output = capsys.readouterr()
+    assert bool(output.err) == (flag in (None, "--ram-gb"))
+    if output.err:
+        assert "4 GiB" in output.err and "--ram-decimal-gb" in output.err
+    result = json.loads(output.out)
+    job = result["job"]
+    decimal = flag == "--ram-decimal-gb"
+    assert result["selected"] == ("m1" if decimal else None)
+    assert job["ram_flag"] == flag and job["ram_value"] == 4
+    assert job["ram_unit"] == ("GB" if decimal else "GiB")
+    assert job["ram_bytes"] == (4000000000 if decimal else 4294967296)
+    assert (job["ram_mib"], job["headroom_mib"], job["required_mib_with_headroom"]) == (
+        (3815, 763, 4578) if decimal else (4096, 820, 4916))
+    assert advisor.main(args) == 0
+    report = capsys.readouterr().out
+    assert (flag or "Mặc định") in report and f"4 {job['ram_unit']} = {job['ram_bytes']} byte" in report
+    assert advisor.main(["--history", str(db), "--show-history"]) == 0
+    history = capsys.readouterr()
+    assert not history.err
+    assert [row["job"] for row in json.loads(history.out)] == [old["job"], job]
+
+
+@pytest.mark.parametrize("flag", ["--ram-decimal-gb", "--ram-gib", "--ram-gb"])
+def test_ram_errors(flag, capsys):
+    args = ["--machines", "fixtures/machines.json", flag]
+    for value in ["0", "-1", "2147483648"]:
+        assert advisor.main(args + [value]) == 2
+    for extra in [["4.5"]] + [["4", other, "4"] for other in
+                             ("--ram-decimal-gb", "--ram-gib", "--ram-gb") if other != flag]:
+        with pytest.raises(SystemExit) as error:
+            advisor.main(args + extra)
+        assert error.value.code == 2

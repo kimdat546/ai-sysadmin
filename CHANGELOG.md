@@ -37,3 +37,7 @@
 ## 2026-12-19 — V0.1 chọn máy offline
 - Thêm CLI tiếng Việt, đầu ra JSON, fixture tổng hợp và kiểm thử chọn máy theo RAM, thời lượng, quyền, độ mới và chi phí. Mô phỏng có thể ghi lịch sử vào SQLite riêng.
 - Ghi ADR-0003 và cập nhật kế hoạch tích hợp MCP của Infrastructure. Benchmark local vẫn ở V0.3. Chưa release.
+
+## 2026-12-19 — Đơn vị RAM
+
+CLI phân biệt GB và GiB, giữ tương thích cờ cũ và hiển thị đầu vào đã lưu trong lịch sử SQLite.

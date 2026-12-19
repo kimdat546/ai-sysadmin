@@ -6,6 +6,7 @@ or grants permission. Unknown is never converted to zero.
 import argparse
 import json
 import sqlite3
+import sys
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.json_input import strict_json
 from app.registry import Slug, now_utc, MAX_BYTES
 
-MIB_PER_GB = 1024  # "GB" in a request means GiB (1024 MiB); stated in every report.
+BYTES_PER_MIB = 2**20
 RAM_UNIT_NOTE = "--ram-gb nhận GiB (1 GiB = 1024 MiB)"
 DEFAULT_MAX_AGE = timedelta(hours=24)  # same freshness rule as registry (>24h = stale)
 HEADROOM_PERCENT = 20  # proposed safety margin, overridable per job
@@ -163,7 +164,7 @@ def recommend(machines, job: Job, now: datetime):
         "ranking": [r["id"] for r in eligible],
         "job": {"min_headroom_mib": MIN_HEADROOM_MIB, "headroom_mib": job.required_mib - job.ram_mib,
                 "ram_mib": job.ram_mib, "minutes": job.minutes, "headroom_percent": job.headroom_percent,
-                "required_mib_with_headroom": job.required_mib, "unit_note": RAM_UNIT_NOTE,
+                "required_mib_with_headroom": job.required_mib, "unit_note": "RAM tính bằng MiB",
                 "max_cost_microunits": job.max_cost_microunits, "max_cost_currency": job.max_cost_currency,
                 "max_age_seconds": job.max_age_seconds},
         "decision": "recommend" if eligible else "no_candidate",
@@ -243,14 +244,38 @@ def record_decision(db: Path, result):
 
 def read_history(db: Path):
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-        return [{"id": i, "as_of": a, "decision": d, "selected": s}
-                for i, a, d, s in conn.execute("SELECT id, as_of, decision, selected FROM decisions ORDER BY id")]
+        rows = []
+        query = "SELECT id, as_of, decision, selected, payload FROM decisions ORDER BY id"
+        for i, a, d, selected, payload in conn.execute(query):
+            data = json.loads(strict_json(payload, max_bytes=MAX_BYTES))
+            if not isinstance(data, dict) or not isinstance(data.get("job"), dict):
+                raise ValueError("invalid decision")
+            rows.append({"id": i, "as_of": a, "decision": d, "selected": selected, "job": data["job"]})
+        return rows
+
+
+def ram_input(args):
+    if args.ram_decimal_gb is not None:
+        flag, value, unit = "--ram-decimal-gb", args.ram_decimal_gb, "GB"
+    elif args.ram_gib is not None:
+        flag, value, unit = "--ram-gib", args.ram_gib, "GiB"
+    else:
+        flag = "--ram-gb" if args.ram_gb is not None else None
+        value, unit = (args.ram_gb if flag else 4), "GiB"
+        print(f"Cảnh báo: {flag or 'Không có cờ RAM, mặc định'} dùng {value} GiB. "
+              "Dùng --ram-gib cho GiB hoặc --ram-decimal-gb cho GB thập phân.", file=sys.stderr)
+    size = value * (10**9 if unit == "GB" else 2**30)
+    note = f"{flag or 'Mặc định (không có cờ RAM)'} {value} {unit} = {size} byte, làm tròn lên MiB"
+    return {"ram_flag": flag, "ram_value": value, "ram_unit": unit, "ram_bytes": size, "unit_note": note}
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="AI-001 chọn máy ngoại tuyến (chỉ mô phỏng)")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="AI-001 chọn máy ngoại tuyến (chỉ mô phỏng)")
     parser.add_argument("--machines", type=Path)
-    parser.add_argument("--ram-gb", type=int, default=4, help=RAM_UNIT_NOTE)
+    ram = parser.add_mutually_exclusive_group()
+    ram.add_argument("--ram-decimal-gb", type=int, help="1 GB = 1000000000 byte")
+    ram.add_argument("--ram-gib", type=int, help="1 GiB = 1024 MiB, mặc định 4 GiB khi bỏ cờ RAM")
+    ram.add_argument("--ram-gb", type=int, help=RAM_UNIT_NOTE + ", cờ cũ")
     parser.add_argument("--minutes", type=int, default=30)
     parser.add_argument("--headroom-percent", type=int, default=HEADROOM_PERCENT)
     parser.add_argument("--max-cost-microunits", type=int, default=0)
@@ -270,9 +295,12 @@ def main(argv=None):
         now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else now_utc()
         if now.tzinfo is None:
             raise ValueError("--now needs timezone")
-        job = Job(ram_mib=args.ram_gb * MIB_PER_GB, minutes=args.minutes,
+        ram = ram_input(args)
+        mib = -(-ram["ram_bytes"] // BYTES_PER_MIB)
+        job = Job(ram_mib=mib, minutes=args.minutes,
                   headroom_percent=args.headroom_percent, max_cost_microunits=args.max_cost_microunits)
         result = recommend(load_machines(args.machines), job, now.astimezone(timezone.utc))
+        result["job"].update(ram)
         if args.history:
             record_decision(args.history, result)
         print(json.dumps(result, ensure_ascii=False) if args.json else render_vi(result))

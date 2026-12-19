@@ -38,18 +38,20 @@ Run `python -m pytest -q tests/test_recovery.py` for the synthetic backup/restor
 
 Từ thư mục gốc, dùng môi trường Python đã cài phụ thuộc và fixture tổng hợp. Cố định đồng hồ để tái hiện kết quả ngày 19/12/2026.
 
-    python -m app.advisor --machines fixtures/machines.json --ram-gb 4 --minutes 30 --now 2026-12-19T06:00:00Z
+    python -m app.advisor --machines fixtures/machines.json --ram-decimal-gb 4 --minutes 30 --now 2026-12-19T06:00:00Z
 
-- Quy ước riêng của cờ `--ram-gb` là GiB. 4 GiB = 4096 MiB. Dự phòng mặc định 20% làm tròn lên, tối thiểu 256 MiB. Cần 4096 + 820 = 4916 MiB RAM khả dụng.
+- Chọn một cờ RAM với số nguyên dương. Ba cờ loại trừ nhau. Với `--ram-decimal-gb 4`, chia 4.000.000.000 byte cho 1.048.576 và làm tròn lên 3815 MiB bằng số nguyên. Sau đó cộng dự phòng 20% làm tròn lên, tối thiểu 256 MiB. Tổng cần 3815 + 763 = 4578 MiB.
+- Để giữ kết quả cũ, thay `--ram-gb 4` bằng `--ram-gib 4`. Cả hai dùng 4.294.967.296 byte, cần 4096 + 820 = 4916 MiB. Cờ cũ và trường hợp bỏ cờ RAM (mặc định 4 GiB) phát cảnh báo qua stderr. Dùng tên cờ đầy đủ.
+- JSON, payload SQLite và `--show-history` có cùng `job`. Xem `ram_value`, `ram_flag` (null khi dùng mặc định), `ram_unit`, `ram_bytes`, `ram_mib`, `headroom_mib` và `required_mib_with_headroom`. Bản ghi cũ giữ nguyên. Trường vắng mặt nghĩa là chưa rõ, không cần chuyển đổi DB.
 - Chỉ xét máy online có quyền allow trong fixture, đủ 30 phút, quan sát không ở tương lai và không quá 24 giờ. Bỏ `--now` để dùng giờ hiện tại. Fixture có thể hết hạn. Không dùng thời gian mô phỏng để xác nhận quyền thực.
-- Ưu tiên phí phát sinh thấp, sau đó RAM dư nhiều, rồi ID tăng dần. demo-xeon dư 3276 MiB và demo-mini dư 204 MiB, cùng có mức phát sinh 0 USD theo giả định phí cố định. Điện và phí tháng chưa rõ, không suy ra tổng chi phí bằng 0.
+- Ưu tiên phí phát sinh thấp, sau đó RAM dư nhiều, rồi ID tăng dần. Với 4 GB, demo-xeon dư 3614 MiB và demo-mini dư 542 MiB, cùng có mức phát sinh 0 USD theo giả định phí cố định. Điện và phí tháng chưa rõ, không suy ra tổng chi phí bằng 0.
 - 1 USD = 1.000.000 đơn vị nhỏ. demo-vps-metered có giá 50.000 đơn vị/giờ × 30/60 = 25.000 đơn vị (0,025 USD), vượt ngân sách mặc định 0 USD. Làm tròn lên đến đơn vị nhỏ nhất. Giá chưa rõ hoặc khác tiền tệ bị loại.
 - Thêm `--json` để đọc bằng chương trình. Mã thoát 0 gồm cả `no_candidate`. Mã 2 báo đầu vào hoặc DB lỗi.
 
 Lịch sử là tùy chọn. Chỉ dùng DB riêng trong thư mục cục bộ đã được Git bỏ qua. Hai lệnh sau lần lượt lưu mô phỏng và xem tóm tắt.
 
     mkdir -p .local
-    python -m app.advisor --machines fixtures/machines.json --now 2026-12-19T06:00:00Z --history .local/advisor.sqlite
+    python -m app.advisor --machines fixtures/machines.json --ram-decimal-gb 4 --minutes 30 --now 2026-12-19T06:00:00Z --history .local/advisor.sqlite
     python -m app.advisor --history .local/advisor.sqlite --show-history
 
 Không có bước thực thi, đặt chỗ hoặc ghi vào Infrastructure.
