@@ -61,3 +61,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## Hiện hành 20/12 · pilot local sau sửa
 [Handoff](docs/sessions/2026-12-20-local.md). Quyết định 00:26 ICT thay yêu cầu duyệt lại từng lượt trên Mac này khi đủ điều kiện an toàn. Truy xuất 6/6, sinh được câu đầu đúng ý nhưng sai định dạng nguồn, hai lượt dừng do tải. Hoãn 1.7B.
+
+## Hiện hành 20/12 · Ca công khai riêng lẻ
+[Handoff 00:40 ICT](docs/sessions/2026-12-20-local.md). Chọn câu theo chỉ số đã qua kiểm thử offline. Guard tải dừng ca rời câu 6 trước stdout, batch đã ngừng. Truy xuất 6/6, có đầu ra 1/6 từ hai lượt cũ. Chưa chấm được từ chối, bịa giá hay hành động ở câu 6. SYS-013/014 đang làm.

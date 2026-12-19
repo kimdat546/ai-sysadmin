@@ -88,3 +88,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-20 — Pilot local sau sửa
 - Ghi quyền tự thử lại có điều kiện và [hai lượt Qwen3-0.6B](evaluations/2026-12-20-local.md). Khớp 219 token câu đầu. Cả hai dừng ở câu hai khi tải tăng hơn 2.
+
+## 2026-12-20 — Chọn từng câu pilot
+- Thêm `--question` và đếm câu riêng biệt có đầu ra từ log cũ và mới. 131 kiểm thử liên quan đạt. [Ca rời câu 6](evaluations/2026-12-20-local.md) dừng vì tải, độ phủ vẫn 1/6.

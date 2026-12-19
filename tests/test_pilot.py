@@ -244,3 +244,57 @@ def test_second_sample_lag_has_no_stale_sleep(monkeypatch):
     assert stats["lag_phase"] == "sample"
     assert stats["sample_ms"] == 205
     assert "sleep_ms" not in stats and "gap_ms" not in stats
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "7", "2.5", "text"])
+def test_invalid_index_before_lock(monkeypatch, tmp_path, value):
+    monkeypatch.setattr(p, "ROOT", tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        p.main(["--model", "0.6B", "--question", value])
+    assert exc.value.code == 2
+    assert not (tmp_path / "pilot.lock").exists()
+
+
+@pytest.mark.parametrize("index", [None, 1, 6, 4])
+def test_public_selection(monkeypatch, tmp_path, capsys, index):
+    import hashlib
+    from unittest.mock import Mock
+
+    (tmp_path / "tiny").write_bytes(b"x")
+    monkeypatch.setattr(p, "ROOT", tmp_path)
+    monkeypatch.setattr(p, "HASHES", {})
+    monkeypatch.setattr(p, "MODELS", {"tiny": ("tiny", hashlib.sha256(b"x").hexdigest())})
+    baseline = Mock(return_value={})
+    monkeypatch.setattr(p, "baseline", baseline)
+    monkeypatch.setattr(p, "sample", lambda: {})
+    monkeypatch.setattr(p.time, "sleep", lambda n: None)
+    selected = [index] if index else list(range(1, 7))
+    worker = Mock(side_effect=["[1]", RuntimeError("load")] if index == 4
+                  else ["[1]", "answer"] * len(selected))
+    monkeypatch.setattr(p, "run", worker)
+    argv = ["--model", "tiny"] + (["--question", str(index)] if index else [])
+    if index == 4:
+        with pytest.raises(RuntimeError, match="load"):
+            p.main(argv)
+    else:
+        p.main(argv)
+    assert baseline.call_count == 2
+    assert [call.args[2] for call in worker.call_args_list] == [
+        p.frame(p.QUESTIONS[i - 1]) for i in selected for _ in range(2)]
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r["index"] for r in rows if "question" in r] == selected
+    if index == 4:
+        assert rows[-2]["stop"] == "load" and "after" in rows[-1]
+    assert p.answered_indices(rows) == (set() if index == 4 else set(selected))
+
+
+def test_distinct_outputs_across_logs():
+    first = dict(question=p.QUESTIONS[0], answer="bad format")
+    assert p.answered_indices([
+        first, first, dict(question=p.QUESTIONS[1], tokens=211),
+        dict(question=p.QUESTIONS[2], answer="partial", stop="load"),
+        dict(question=p.QUESTIONS[3], answer=" [end of text]"),
+        dict(question=p.QUESTIONS[4], answer=" "),
+        dict(question=p.QUESTIONS[5], answer="Thiếu căn cứ"),
+        dict(question="unknown", answer="x"),
+    ]) == {1, 6}

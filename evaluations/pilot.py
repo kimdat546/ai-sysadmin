@@ -218,10 +218,24 @@ def run(model, tool, prompt, flags, base, stats):
     return out.decode().strip()
 
 
-def main():
+def answered_indices(rows):
+    """Count coverage across runs, including older logs without an index."""
+    return {i for row in rows for i, question in enumerate(QUESTIONS, 1)
+            if row.get("question") == question and "stop" not in row
+            and isinstance(row.get("answer"), str)
+            and row["answer"].removesuffix("[end of text]").strip()}
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--model", choices=MODELS, required=True)
-    name = parser.parse_args().model
+    indices = range(1, len(QUESTIONS) + 1)
+    parser.add_argument("--question", type=int, choices=indices,
+                        help="Run one public question (1-based, default all)")
+    args = parser.parse_args(argv)
+    name = args.model
+    if args.question is not None:
+        indices = (args.question,)
     filename, digest = MODELS[name]
     model = ROOT / filename
     print(json.dumps(dict(model="Qwen3-" + name, sha256=digest)), flush=True)
@@ -235,8 +249,9 @@ def main():
         base = baseline()
         print(json.dumps(base), flush=True)
         try:
-            for question in QUESTIONS:
-                row = dict(question=question, tokenizer={}, generation={})
+            for index in indices:
+                question = QUESTIONS[index - 1]
+                row = dict(index=index, question=question, tokenizer={}, generation={})
                 try:
                     start = time.monotonic_ns()
                     prompt = frame(question)
