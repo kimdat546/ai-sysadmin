@@ -82,3 +82,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## 20/12 · E480 dừng do nhiệt khi nối 1.7B
 [Bàn giao 02:20 ICT](docs/sessions/2026-12-20-e480-thermal.md). Nền mới đạt 304,54 s. Dừng ở 67°C, không thêm byte, chưa xác nhận lại hash đích. Phục hồi đạt, chưa chạy 1.7B.
+
+## 20/12 · E480 tiết lưu đọc offline
+[Bàn giao](docs/sessions/2026-12-20-e480-pacing.md). Hồi quy 522 đạt. Chưa đo lại trên E480, chưa có kết luận nguyên nhân nhiệt. 1.7B vẫn hoãn, cần duyệt mới trước khi thử lại.

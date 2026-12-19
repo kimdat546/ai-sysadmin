@@ -103,3 +103,4 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - Thêm wrapper nối tệp có kiểm tra SSH và thời gian probe. [Dừng ở bước đo nền do guard bộ nhớ](docs/sessions/2026-12-20-e480-idle.md), chưa ghi thêm dữ liệu.
 - Tách bộ đếm swap và ghi điều kiện dừng. [E480 phục hồi và qua một cửa sổ idle 300 s](evaluations/2026-12-20-e480-memory.md). 45 kiểm thử E480 đạt.
 - [Lượt nối E480 dừng ở 67°C](docs/sessions/2026-12-20-e480-thermal.md). Tệp không tăng kích thước. Đã xác minh phục hồi, chưa có kết quả 1.7B.
+- [Tiết lưu băm đích E480](evaluations/2026-12-20-e480-pacing.md), thêm đối chiếu chỉ đọc và tách bằng chứng theo giai đoạn khỏi xác nhận giao dịch. 522 kiểm thử offline đạt.

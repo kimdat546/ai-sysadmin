@@ -14,6 +14,12 @@ from time import monotonic, sleep
 if __name__ != "__remote__":
     from evaluations import e480 as e
 
+READ_BLOCK = 64 << 10
+READ_RATE = 3 << 20
+WRITE_BLOCK = 32768
+WRITE_DELAY = .09
+TIMEOUT = 3600
+PROGRESS = 8 << 20
 OFFSET = 397410304
 SIZE = 1282439584
 PREFIX = "e29f94d58eebf77a7c2d22c59873c193927a477f84bd3df17e1d671c27aa16bf"
@@ -31,44 +37,79 @@ def check_file(fd, path, size, dest=True):
         raise ValueError("unsafe file")
 
 
-def sha(fd, length):
+def sha(fd, length, *, phase=None):
+    # Only the local source uses the unpaced path.
     h = hashlib.sha256()
     pos = 0
-    while pos < length:
-        data = os.pread(fd, min(length-pos, 1 << 20), pos)
-        if not data:
-            raise EOFError
-        h.update(data)
-        pos += len(data)
-    return h.hexdigest()
+    if phase:
+        report(phase, "start", pos, length)
+    try:
+        while pos < length:
+            data = os.pread(fd, min(length-pos, READ_BLOCK if phase else 1 << 20), pos)
+            if not data:
+                raise EOFError
+            h.update(data)
+            pos += len(data)
+            if phase:
+                if pos % PROGRESS < len(data):
+                    report(phase, "hashed", pos)
+                # A fresh rest after each block. Slow I/O never earns credit.
+                deadline = monotonic() + len(data) / READ_RATE
+                while (remaining := deadline - monotonic()) > 0:
+                    sleep(remaining)
+        return h.hexdigest()
+    except BaseException:
+        if phase:
+            report(phase, "incomplete", pos)
+        raise
+
+
+def verify_target(fd, length):
+    if length == OFFSET:
+        phase, expected = "prefix", PREFIX
+    elif length == SIZE:
+        phase, expected = "full", e.LARGE
+    else:
+        raise ValueError("unexpected size")
+    check_file(fd, TARGET, length)
+    digest = sha(fd, length, phase=phase)
+    if digest != expected:
+        report(phase, "sha256 mismatch", length)
+        raise ValueError(phase)
+    check_file(fd, TARGET, length)
+    report(phase, "sha256 match", length)
 
 
 def append(fd, stream):
-    check_file(fd, TARGET, OFFSET)
-    if sha(fd, OFFSET) != PREFIX:
-        raise ValueError("prefix")
-    check_file(fd, TARGET, OFFSET)
+    verify_target(fd, OFFSET)
     print("READY", flush=True)
     pos = OFFSET
-    while pos < SIZE:
-        data = os.read(stream, min(32768, SIZE-pos))
-        if not data:
-            raise EOFError
-        sleep(.09 * len(data) / 32768)
-        check_file(fd, TARGET, pos)
-        if os.write(fd, data) != len(data):
-            raise IOError("short write")
-        pos += len(data)
-    if os.read(stream, 1):
-        raise ValueError("extra data")
-    os.fsync(fd)
-    check_file(fd, TARGET, SIZE)
-    if sha(fd, SIZE) != e.LARGE:
-        raise ValueError("full digest")
+    report("append start", 0)
+    try:
+        while pos < SIZE:
+            data = os.read(stream, min(WRITE_BLOCK, SIZE-pos))
+            if not data:
+                raise EOFError
+            sleep(WRITE_DELAY * len(data) / WRITE_BLOCK)
+            check_file(fd, TARGET, pos)
+            written = os.write(fd, data)
+            pos += written
+            if written != len(data):
+                raise IOError("short write")
+            if (pos-OFFSET) % PROGRESS < written:
+                report("append written", pos-OFFSET)
+        if os.read(stream, 1):
+            raise ValueError("extra data")
+        os.fsync(fd)
+    except BaseException:
+        report("append incomplete", pos-OFFSET)
+        raise
+    report("append synced", pos-OFFSET)
+    verify_target(fd, SIZE)
 
 
 def report(*args):
-    print(*args, file=sys.stderr, flush=True)
+    print(" ".join(map(str, args)), file=sys.stderr, flush=True)
 
 
 def watch(base, s, gap=0):
@@ -91,12 +132,15 @@ def idle(base, duration):
             e.health()
 
 
-def transfer(base, fd):
+def transfer(base, fd, *, audit=False):
     # Keep supervision independent of blocked pipe reads, disk I/O and hashing.
     pid = os.fork()
     if not pid:
         try:
-            append(fd, 0)
+            if audit:
+                verify_target(fd, os.fstat(fd).st_size)
+            else:
+                append(fd, 0)
         except BaseException as exc:
             report(type(exc).__name__, str(exc))
             os._exit(1)
@@ -115,7 +159,7 @@ def transfer(base, fd):
             now = monotonic()
             watch(base, s, now-last)
             last = now
-            if now-start > 3600:
+            if now-start > TIMEOUT:
                 raise TimeoutError
             done, status = os.waitpid(pid, os.WNOHANG)
             if done:
@@ -160,46 +204,74 @@ def remote(mode):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     base = e.sample()
     idle(base, 300)
-    if mode != "resume":
+    report("baseline passed")
+    if mode not in ("resume", "audit"):
         return
-    fd = os.open(TARGET, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK)
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    audit = mode == "audit"
+    flags = os.O_RDONLY if audit else os.O_RDWR | os.O_APPEND
+    fd = os.open(TARGET, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
-        transfer(base, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        os.close(fd)
+        raise
+    try:
+        transfer(base, fd, audit=audit)
+    except BaseException:
+        report("supervised operation failed")
+        raise
     finally:
         os.close(fd)
-        sleep(2)
-        idle(base, 10)
-    print("VERIFIED", flush=True)
+        report("recovery start")
+        try:
+            sleep(2)
+            idle(base, 10)
+        except BaseException:
+            report("recovery failed")
+            raise
+        report("recovery passed")
+    print("AUDITED" if audit else "VERIFIED", flush=True)
 
 
 def send(cmd, source):
     with sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE) as proc:
+        ready = broken = False
         try:
             ready = proc.stdout.readline() == b"READY\n"
             if ready:
                 source.seek(OFFSET)
                 while data := source.read(65536):
                     proc.stdin.write(data)
-            proc.stdin.close()
         except BrokenPipeError:
-            pass
+            broken = True
+        finally:
+            try:
+                proc.stdin.close()
+            except BrokenPipeError:
+                broken = True
         output = proc.stdout.read()
         code = proc.wait()
+        report("ready", ready, "verified marker", output == b"VERIFIED\n", "ssh exit", code)
         if code:
-            raise sp.CalledProcessError(code, ["ssh"])
-        if not ready or output != b"VERIFIED\n":
+            raise sp.CalledProcessError(code, ["ssh"], output=output)
+        if broken or not ready or output != b"VERIFIED\n":
             raise RuntimeError("no verification")
 
 
 def main(mode):
-    if mode not in ("resume", "idle", "recover"):
+    if mode not in ("resume", "idle", "recover", "audit"):
         raise ValueError(mode)
     runner = Path(e.__file__).read_text().split('if __name__ == "__main__":')[0]
     script = ("import types\ne=types.ModuleType('runner')\nexec(" + repr(runner)
               + ", e.__dict__)\n__name__='__remote__'\n" + Path(__file__).read_text()
               + "\nremote(" + repr(mode) + ")")
     cmd = SSH + ["cd ai-sysadmin/.local/e480 && exec python3 -IBu -c " + shlex.quote(script)]
+    if mode == "audit":
+        result = sp.run(cmd, stdin=sp.DEVNULL, stdout=sp.PIPE, check=True)
+        if result.stdout != b"AUDITED\n":
+            raise RuntimeError("no audit confirmation")
+        report("SSH 0 audit complete")
+        return
     if mode != "resume":
         return sp.run(cmd, stdin=sp.DEVNULL, check=True)
     path = Path(".local/pilot/model.gguf")
