@@ -55,3 +55,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 ICT · SYS-013/014 còn mở. [Rà RSS Mac offline](docs/sessions/2026-12-20-mac-repack.md). Thêm chẩn đoán tắt repack riêng 512, mặc định tắt. Chưa đo hiệu quả, không chạy lại. Ưu tiên các câu thiếu của 0.6B khi đủ điều kiện.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 0.6B chuẩn câu 6](docs/sessions/2026-12-20-mac06-q6.md) từ chối thừa dấu chấm. Có đầu ra 2/6, đạt đầy đủ 0/2. Đã phục hồi. Còn 4, 5, 2, 3 theo thứ tự ưu tiên.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac 0.6B chuẩn câu 4](docs/sessions/2026-12-20-mac06-q4.md) chọn 60 ngày khi nguồn mâu thuẫn. Có đầu ra 3/6, đúng ý 2/3, đạt đầy đủ 0/3. Phục hồi đạt, dừng vì lỗi hậu kiểm bổ sung. Còn 5, 2, 3.
