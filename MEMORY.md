@@ -16,3 +16,4 @@
 - https://github.com/kimdat546/infrastructure : nguồn chuẩn tài nguyên, policies, runbooks, quota và kết nối; không chép snapshot sống vào đây.
 - PROJECT_STATE là trạng thái hiện tại; ROADMAP/BACKLOG là kế hoạch; ADR là lịch sử quyết định; docs/sessions là bàn giao. Không thay thế nguồn bằng nội dung chat.
 - Ngày 19/12/2026 chủ giao nghiệm thu kỹ thuật tới V1.0, chủ nghiệm thu cuối. Quyền live, chi phí và gate Infrastructure vẫn xét riêng.
+- 00:26 ICT 20/12/2026, chủ duyệt tự thử lại Qwen3-0.6B và các lượt benchmark model local tiếp theo trên Mac hiện tại khi đủ điều kiện an toàn. Quyết định này thay yêu cầu hỏi lại từng lượt trong handoff cũ. Giữ nguyên gate kỹ thuật, quyền dữ liệu và chi phí.

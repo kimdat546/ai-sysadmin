@@ -58,3 +58,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 
 ## Checkpoint 20/12 · giám sát offline
 [Handoff và bằng chứng](docs/sessions/2026-12-20-supervision.md). Đã tái hiện hai cách vòng giám sát có thể tự kéo dài khoảng đo, sửa tính thời gian ngủ và thêm số đo từng pha. 121 kiểm thử liên quan đạt. Chưa rõ nguyên nhân lần dừng thật, cần duyệt mới trước khi thử lại.
+
+## Hiện hành 20/12 · pilot local sau sửa
+[Handoff](docs/sessions/2026-12-20-local.md). Quyết định 00:26 ICT thay yêu cầu duyệt lại từng lượt trên Mac này khi đủ điều kiện an toàn. Truy xuất 6/6, sinh được câu đầu đúng ý nhưng sai định dạng nguồn, hai lượt dừng do tải. Hoãn 1.7B.

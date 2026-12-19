@@ -85,3 +85,6 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 ## 2026-12-20 — Giám sát pilot offline
 - [Kiểm thử worker giả](docs/sessions/2026-12-20-supervision.md). Tính ngân sách ngủ sát lúc gọi, tránh sleep(0), tách số đo từng pha và kiểm tra lần đọc cuối. Giữ nhịp 100 ms và ngưỡng 200 ms.
+
+## 2026-12-20 — Pilot local sau sửa
+- Ghi quyền tự thử lại có điều kiện và [hai lượt Qwen3-0.6B](evaluations/2026-12-20-local.md). Khớp 219 token câu đầu. Cả hai dừng ở câu hai khi tải tăng hơn 2.
