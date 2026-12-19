@@ -11,11 +11,11 @@ Trạng thái: TODO / IN_PROGRESS / BLOCKED / DONE (phải có evidence). SYS-00
 | SYS-006 | SQLite registry | migrations, persistence, read query | IN_PROGRESS — schema v1, persistence and bounded reads PASS; synthetic backup/restore drill PASS; review pending |
 | SYS-007 | REST/CLI read-only | list/detail/capability/cost/health; errors, auth boundary | IN_PROGRESS — seven GET routes + CLI + read-token and fail-closed reference tests PASS; production auth out of scope |
 | SYS-008 | Existing MCP adapter | mock + read-only contract, no new transport unless justified | IN_PROGRESS — strict mock status adapter allowlist PASS; live transport not authorized |
-| SYS-009 | Tests | schema, stale, permission, unknown, regression; recorded result | IN_PROGRESS — 78 PASS; malformed input and synthetic restore PASS; clean environment portability and release review pending |
+| SYS-009 | Tests | schema, stale, permission, unknown, regression; recorded result | IN_PROGRESS — [114 PASS](docs/sessions/2026-12-19-v01-advisor.md) gồm 78 hồi quy và 36 advisor; malformed input and synthetic restore PASS; clean environment portability and release review pending |
 | SYS-010 | Status report | sanitized report with source and timestamp | IN_PROGRESS — resource/financial/policy report + reference/expiry PASS; owner review pending |
 | SYS-011 | Local collector & heartbeat | measured overhead; approved host; stale/offline | TODO |
 | SYS-012 | Cost tracker & dashboard | manual snapshots + authorized providers; quota units | TODO |
-| SYS-013 | CPU model benchmark | peak RSS, latency, quality; no disruption | TODO |
+| SYS-013 | V0.3 CPU model benchmark | peak RSS, latency, quality; no disruption | TODO |
 | SYS-014 | Advisor & RAG | grounded Vietnamese, constrained tools, abstain | TODO |
 | SYS-015 | Incident engine | rule baseline and labeled fixture metrics | TODO |
 | SYS-016 | Scheduler | dry-run placement and deny tests | TODO |
@@ -23,4 +23,7 @@ Trạng thái: TODO / IN_PROGRESS / BLOCKED / DONE (phải có evidence). SYS-00
 | SYS-018 | Dataset & training | rights, splits, verified labels, registry | TODO |
 | SYS-019 | Controlled executor | approval, allowlist, TTL, idempotence, audit | TODO |
 | SYS-020 | V1.0 release | E2E, restore/rollback, docs and owner signoff | TODO |
+| SYS-021 | Resource Matching và Simulation Mode | CLI tiếng Việt giải thích RAM, thời lượng, quyền, nguồn, độ mới và phí phát sinh, từ chối khi thiếu bằng chứng | IN_PROGRESS — chờ review |
+| SYS-022 | Decision History | SQLite riêng, ghi tùy chọn cả khi không chọn được máy, xem chỉ đọc | IN_PROGRESS — chờ review |
+| SYS-023 | Tích hợp MCP của Infrastructure | Xác minh schema, nguồn, freshness và quyền đọc trước tích hợp | BLOCKED — chờ gate live |
 Mỗi ticket triển khai live phải ghi rõ prerequisite từ infrastructure; có thể làm offline trước. Khi thêm scope tạo ID mới, không tái sử dụng ID.

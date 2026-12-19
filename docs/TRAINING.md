@@ -8,3 +8,7 @@ Record case_id, domain, source/license, sanitized input, expected tool/arguments
 1. Rules/FTS and deterministic tools. 2. CPU local LLM baseline (Qwen2.5 0.5B/1.5B/3B candidates; compare current alternatives when testing). 3. Train TF-IDF + logistic regression intent classifier, then anomaly/incident models and resource estimator only when data sufficient. 4. Compare with rules and held-out tests. 5. Optional LoRA/distillation if gains and rights/capacity justify. 6. Promote only after review; rollback to previous model on regression.
 ## Example synthetic case
 RAM available 250/8192 MB, swap 85%, 2 recent OOM events: memory pressure suspected/critical per proposed rules; deny new jobs, investigate. CPU low does not prove healthy. Verify recency and policy. Label comes from testable rule, not teacher opinion.
+
+## Bài tập chọn máy cho V0.3
+
+Dùng fixture tổng hợp trong [hướng dẫn](V01_OFFLINE.md) làm bài tập giải thích. Yêu cầu học viên tính RAM dự phòng, so sánh hai máy cùng phí, giải thích vì sao phải loại máy thiếu giá và thử lại khi mọi quan sát đã cũ. Đối chiếu với các trường JSON `ranking`, `reasons`, `selected` và phép tính độc lập. Sai nếu gán giá 0 cho dữ liệu chưa rõ hoặc coi mô phỏng là quyền thực thi. Tách các ca đã dùng để dạy khỏi tập benchmark. Chưa huấn luyện hay đo model local trong V0.1.

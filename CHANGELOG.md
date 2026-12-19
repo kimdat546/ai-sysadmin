@@ -33,3 +33,7 @@
 - Shared strict JSON parser across resource/context/mock MCP and stored payload validation for reads/updates.
 - 78 pytest PASS (63 regression + 15 new), synthetic backup/restore and offline install/smoke PASS. SQLite v1 unchanged.
 - Clean multi-runtime dependency lock and security/owner review pending; unrelated global pip check conflict recorded. No paid workload, CI or deployment.
+
+## 2026-12-19 — V0.1 chọn máy offline
+- Thêm CLI tiếng Việt, đầu ra JSON, fixture tổng hợp và kiểm thử chọn máy theo RAM, thời lượng, quyền, độ mới và chi phí. Mô phỏng có thể ghi lịch sử vào SQLite riêng.
+- Ghi ADR-0003 và cập nhật kế hoạch tích hợp MCP của Infrastructure. Benchmark local vẫn ở V0.3. Chưa release.

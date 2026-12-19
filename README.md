@@ -20,3 +20,9 @@ Khởi tạo 2026-12-18. Prototype V0.1 offline đang review; chưa có deployme
 Xem [V0.1 offline guide](docs/V01_OFFLINE.md) và [test evidence (slice 1)](evaluations/2026-12-18-v01-offline.md), [test evidence (contracts)](evaluations/2026-12-18-v01-contracts.md).
 
 Hardening: [63-test evidence and acceptance matrix](evaluations/2026-12-18-v01-hardening.md), [handoff](docs/sessions/2026-12-18-v01-hardening.md).
+
+### Mô phỏng chọn máy cho 4 GB RAM trong 30 phút
+
+    python -m app.advisor --machines fixtures/machines.json --ram-gb 4 --minutes 30 --now 2026-12-19T06:00:00Z
+
+[Quy ước GiB, cách tính chi phí và lịch sử SQLite](docs/V01_OFFLINE.md#chọn-máy-bằng-cli-tiếng-việt). Chỉ dùng fixture, không thực thi.

@@ -33,3 +33,23 @@ constraints-py313.txt captures 20 versions validated in the Python 3.13.5 Linux 
 ## Recovery and malformed input (slice 4)
 UTF-8 JSON only; nesting depth at most 16, integer tokens at most 20 digits, no duplicate keys, invalid Unicode or nonfinite numbers. Stored resource payload must be text within 4096 bytes and match ID on read/update. CLI returns exit 2 and API returns 503 on invalid stored data. Malformed context at app creation is rejected before serving.
 Run `python -m pytest -q tests/test_recovery.py` for the synthetic backup/restore drill: SQLite backup API to a separate DB, copy the matching context sidecar, restore to a separate new DB, verify integrity/schema and exact fixed-time report. Do not overwrite production data; no production backup tool or live backup approval implied. See evaluations/2026-12-18-v01-recovery.md.
+
+## Chọn máy bằng CLI tiếng Việt
+
+Từ thư mục gốc, dùng môi trường Python đã cài phụ thuộc và fixture tổng hợp. Cố định đồng hồ để tái hiện kết quả ngày 19/12/2026.
+
+    python -m app.advisor --machines fixtures/machines.json --ram-gb 4 --minutes 30 --now 2026-12-19T06:00:00Z
+
+- Quy ước riêng của cờ `--ram-gb` là GiB. 4 GiB = 4096 MiB. Dự phòng mặc định 20% làm tròn lên, tối thiểu 256 MiB. Cần 4096 + 820 = 4916 MiB RAM khả dụng.
+- Chỉ xét máy online có quyền allow trong fixture, đủ 30 phút, quan sát không ở tương lai và không quá 24 giờ. Bỏ `--now` để dùng giờ hiện tại. Fixture có thể hết hạn. Không dùng thời gian mô phỏng để xác nhận quyền thực.
+- Ưu tiên phí phát sinh thấp, sau đó RAM dư nhiều, rồi ID tăng dần. demo-xeon dư 3276 MiB và demo-mini dư 204 MiB, cùng có mức phát sinh 0 USD theo giả định phí cố định. Điện và phí tháng chưa rõ, không suy ra tổng chi phí bằng 0.
+- 1 USD = 1.000.000 đơn vị nhỏ. demo-vps-metered có giá 50.000 đơn vị/giờ × 30/60 = 25.000 đơn vị (0,025 USD), vượt ngân sách mặc định 0 USD. Làm tròn lên đến đơn vị nhỏ nhất. Giá chưa rõ hoặc khác tiền tệ bị loại.
+- Thêm `--json` để đọc bằng chương trình. Mã thoát 0 gồm cả `no_candidate`. Mã 2 báo đầu vào hoặc DB lỗi.
+
+Lịch sử là tùy chọn. Chỉ dùng DB riêng trong thư mục cục bộ đã được Git bỏ qua. Hai lệnh sau lần lượt lưu mô phỏng và xem tóm tắt.
+
+    mkdir -p .local
+    python -m app.advisor --machines fixtures/machines.json --now 2026-12-19T06:00:00Z --history .local/advisor.sqlite
+    python -m app.advisor --history .local/advisor.sqlite --show-history
+
+Không có bước thực thi, đặt chỗ hoặc ghi vào Infrastructure.

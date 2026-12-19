@@ -1,6 +1,10 @@
 # Architecture — draft v0.1
 ## Boundary
-infrastructure owns inventory/policy/connection/budget truth; ai-sysadmin owns advisor, registry projection, telemetry history, incident/scheduler/gateway, learning and evaluation. Avoid duplicating live inventory. Existing Infrastructure MCP is candidate adapter, not execution permission.
+infrastructure owns inventory/policy/connection/budget truth; ai-sysadmin owns advisor, registry projection, telemetry history, incident/scheduler/gateway, learning and evaluation. Avoid duplicating live inventory. Infrastructure MCP is the future integration channel. SQLite stays internal. See [ADR-0003](decisions/ADR-0003-machine-advisor.md).
+
+## Resource Matching, Simulation Mode và Decision History
+CLI đọc snapshot máy độc lập, kiểm tra schema và tính kết quả tại thời điểm mô phỏng. Mỗi máy có một mốc quan sát chung cho RAM khả dụng, trạng thái, quyền, thời lượng và giá. Không ghép ngầm với registry hoặc sidecar. Khi tích hợp MCP cần kiểm tra độ mới từng nguồn riêng.
+CLI có thể lưu yêu cầu, kết quả và lý do từng máy vào bảng decisions trong SQLite riêng do người vận hành tin cậy. Chỉ thêm bản ghi qua CLI. Chế độ xem mở DB chỉ đọc. Người có quyền sửa file có thể sửa lịch sử. Chưa có chính sách lưu giữ hay bảo đảm chống sửa đổi.
 ## Layers
 Client (CLI/REST/MCP/Dify optional) -> auth + schema -> advisor/router -> read tools -> services (registry, monitoring, costs, knowledge) -> SQLite -> adapters (sanitized inventory, agents, provider APIs). Policy engine independently gates scheduler/executor; model never grants permission. Future AI gateway and model registry.
 ## Stack candidates

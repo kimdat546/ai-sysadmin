@@ -8,7 +8,7 @@ AI-001 là trợ lý quản trị hạ tầng cá nhân, phục vụ chủ sở 
 5. AI khác gửi job spec; scheduler trả candidate/reason/deny/queue, không tự chạy cho tới khi được cấp quyền.
 6. Chủ sở hữu tiếp tục qua chat/provider khác; đọc checkpoint và lịch sử quyết định.
 ## Scope
-V0.1 offline registry/report; V0.2 telemetry; V0.3 local advisor MVP. V1.0 thêm incidents, scheduler, gateway, ML và controlled execution. Non-goals: LLM đa năng, GPU mới, cluster phức tạp, unrestricted shell, tự cấp quyền, zero-bill guarantee, tự học không kiểm chứng.
+V0.1 có registry, báo cáo, chọn máy bằng quy tắc và lịch sử mô phỏng offline theo [ADR-0003](decisions/ADR-0003-machine-advisor.md). V0.2 bổ sung telemetry khi được duyệt. V0.3 benchmark model local cho advisor MVP. V1.0 thêm incidents, scheduler, gateway, ML và controlled execution. Non-goals: LLM đa năng, GPU mới, cluster phức tạp, unrestricted shell, tự cấp quyền, zero-bill guarantee, tự học không kiểm chứng.
 ## Success
 Grounding, tool selection, abstention, no unauthorized action, no incremental API spend trong MVP; latency và RAM đo thật; cost per successful task. Xem evaluation. Owner nghiệm thu trước release.
 

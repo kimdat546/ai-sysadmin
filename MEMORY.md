@@ -5,6 +5,7 @@
 - Hiện có máy Intel/Xeon cũ, iGPU hoặc CPU-only, VPS CPU; chưa có GPU rời. Tận dụng phần cứng trước, không mua GPU vì giả định.
 - Infrastructure là dự án quản lý tài nguyên hiện hữu; chủ sở hữu sẽ bổ sung thông tin/quyền còn thiếu sau. Không cần đợi để viết prototype offline.
 - Quyết định visibility thuộc chủ sở hữu. Long context phải độc lập phiên chat; lưu kiến thức, quyết định, tiến độ và bàn giao suốt vòng đời. Chủ sở hữu tạo repo và yêu cầu INIT ngày 18/12.
+- Ngày 2026-12-19 duyệt [ADR-0003](docs/decisions/ADR-0003-machine-advisor.md) về MCP của Infrastructure trong tương lai, SQLite nội bộ, Resource Matching, Decision History và Simulation Mode. Benchmark model local ở V0.3.
 ## Hướng thiết kế đề xuất (chưa benchmark/nghiệm thu)
 - CPU-first, local-first, hybrid có kiểm soát; chọn mô hình nhỏ nhất đủ chất lượng. Dùng thuật toán thường, RAG, tools trước fine-tune. Không cố tái tạo ChatGPT.
 - MVP read-only: Python/FastAPI/Pydantic/SQLite/pytest, psutil, FTS5, Ollama hoặc llama.cpp; Qwen2.5 0.5B/1.5B/3B là baseline đề xuất, không khẳng định tốt nhất.
