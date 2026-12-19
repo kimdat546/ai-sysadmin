@@ -49,3 +49,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 ICT · SYS-013/014 còn mở. [Chẩn đoán RSS Mac 512](docs/sessions/2026-12-20-mac-rss.md) đạt fixture offline, chưa đo RAM thực. Chuẩn 2048 giữ nguyên, 1.7B vẫn 0/6 đầu ra trên Mac.
 
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 1.7B chẩn đoán 512](docs/sessions/2026-12-20-mac512.md) đếm 219 token, dừng completion vì tải tăng 2,029 trước đầu ra. Đã phục hồi. Chưa xác định mức giảm RSS. Chuẩn 2048 vẫn 0/6.
+
+- 20/12 ICT · SYS-013/014 còn mở. [Mac 512 tách mốc tải](docs/sessions/2026-12-20-mac512-floor.md). Replay xác nhận lỗi. Một lượt dừng RSS 2313,36 MiB trước stdout, đã phục hồi. Chưa xác định tiết kiệm KV. Chuẩn 2048 vẫn 0/6.
