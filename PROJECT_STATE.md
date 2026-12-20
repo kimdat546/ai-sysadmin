@@ -217,3 +217,7 @@ Từ 15c0e59, đóng băng nhãn tại 8c1d212, kiểm thử tại 8ab956d. [Han
 ## 20/12 ICT · SYS-017 gateway ngoại tuyến
 
 Từ 0369b84, triển khai và kiểm thử tại 254edbe. [Handoff và bằng chứng](docs/sessions/2026-12-20-gateway.md). Dự toán, quota và giữ chỗ theo kỳ trên SQLite riêng. Trạng thái chưa rõ tiếp tục giữ tiền và lượt, chỉ chuyển tuyến sau xác nhận chưa dùng và xét lại quyền. 392 test liên quan đạt trong VM, gồm 35 test gateway. Consult mặc định và lịch sử cũ vẫn qua hồi quy. Còn thiếu phục hồi lần gọi dở, adapter và billing thật. Sandbox stopped 21:59:42, TTL paused, ước cộng dồn 0,1696 USD. Chưa nghiệm thu V0.6.
+
+## 20/12 ICT · SYS-017/020 tra cứu và phục hồi khoản giữ
+
+Từ 27c0dfe, mã và test tại a78b8d4. [Handoff và quy trình](docs/sessions/2026-12-20-gateway-recovery.md). Đã kiểm thử truy vấn chỉ đọc trên mọi kỳ, ngắt tiến trình, mở lại DB và đối soát khoản giữ bằng biên nhận giả lập khi không còn worker. 41 test gateway và 24 test drill đạt trên ARM64. Chưa xác thực biên nhận thật hay nghiệm thu phục hồi hệ thống. Lượt cloud cuối đã xác nhận stopped 22:05:49, TTL paused, ước cộng dồn 0,1893 USD.

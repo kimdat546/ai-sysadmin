@@ -201,3 +201,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · [SYS-014/017](docs/sessions/2026-12-20-consult-default.md) thêm 42 test đối chứng và CLI, bảo vệ đường tra hướng dẫn khỏi gọi model và dùng sổ quota. 798 test trong phạm vi an toàn đạt trên ARM64. Không đổi mã ứng dụng hoặc điểm model.
 
 - 20/12 ICT · [SYS-017](docs/sessions/2026-12-20-gateway.md) thêm gateway mô phỏng theo kỳ với dự toán, giữ chỗ nguyên tử, đối soát timeout và kiểm lại điều kiện chuyển tuyến. Giữ nguyên consult và schema lịch sử cũ. 392 test liên quan đạt trên ARM64, gồm 35 test gateway. Chưa kết nối billing.
+
+- 20/12 ICT · [SYS-017/020](docs/sessions/2026-12-20-gateway-recovery.md) thêm tra cứu khoản giữ mọi kỳ và đối soát ngoại tuyến sau khi tiến trình thoát đột ngột. Khóa riêng chặn đối soát reserved khi worker còn chạy. 65 test gateway và drill đạt trên ARM64. Không đổi schema.
