@@ -86,3 +86,4 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 · [Shell Large](docs/sessions/2026-12-20-cloud-preflight.md) đã thử exec và xác nhận stopped. SYS-013/014 chờ cgroup riêng có thể kiểm chứng. 675 test đạt.
 - 20/12 · [SYS-015/016](docs/sessions/2026-12-20-offline.md) có baseline và mô phỏng offline, 18 test đạt, chờ review.
 - 20/12 · [SYS-017/019/020](docs/sessions/2026-12-20-offline.md) diễn tập offline, 11 test đạt gồm rollback và restore. Chưa release.
+- 20/12 · [SYS-011/012](docs/sessions/2026-12-20-offline.md) đọc mẫu RAM và tài chính thủ công, 59 test offline đạt, chưa có agent hay billing live.

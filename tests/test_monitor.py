@@ -156,3 +156,22 @@ def test_quota_not_current(data, render):
     assert "hạn mức 100, còn lại chưa biết" in render(data, "2026-12-21T06:00:00Z")
     data["quotas"][0]["period_end"] = NOW
     assert "hạn mức 100, còn lại chưa biết" in render(data)
+
+
+def test_manual_finance(tmp_path, data):
+    path = tmp_path / "snapshot.json"
+    del data["hosts"], data["signals"]
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        report(path, now=NOW, manual=True)
+    for item in data["costs"] + data["quotas"]:
+        item["source"] = "sanitized-export"
+    path.write_text(json.dumps(data))
+    text = report(path, now=NOW, manual=True)
+    assert "chưa xác minh billing" in text and "requests" in text and "Heartbeat" not in text
+    with pytest.raises(ValueError):
+        report(path, now=NOW)
+    data["hosts"] = ["demo-a"]
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        report(path, now=NOW, manual=True)

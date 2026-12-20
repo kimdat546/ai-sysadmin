@@ -1,4 +1,4 @@
-"""Read one synthetic batch in memory. No collector or persistent state."""
+"""Read one fixture or sanitized manual financial snapshot in memory."""
 import argparse
 from collections import defaultdict
 from datetime import timedelta
@@ -32,12 +32,15 @@ class Pool(Quota):
     pool_ref: Slug
 
 
-class Batch(Strict):
-    hosts: tuple[Slug, ...] = Field(min_length=1, max_length=1000)
+class Finance(Strict):
     providers: tuple[Slug, ...] = Field(max_length=1000)
-    signals: tuple[Signal, ...] = Field(max_length=1000)
     costs: tuple[Charge, ...] = Field(max_length=1000)
     quotas: tuple[Pool, ...] = Field(max_length=1000)
+
+
+class Batch(Finance):
+    hosts: tuple[Slug, ...] = Field(min_length=1, max_length=1000)
+    signals: tuple[Signal, ...] = Field(max_length=1000)
 
 
 def bucket(row):
@@ -48,14 +51,14 @@ def bucket(row):
     return (row.source_ref, row.provider, row.project, row.period_start, row.period_end, *dimension)
 
 
-def latest(rows, now):
+def latest(rows, now, *, source="fixture"):
     """One stable id per series. Check conflicts even in superseded samples."""
     seen = {}
     selected = {}
     owners = {}
     credits = {}
     for row in rows:
-        if row.source != "fixture" or row.observed_at > now:
+        if row.source != source or row.observed_at > now:
             raise ValueError("invalid source or time")
         if isinstance(row, Charge):
             if owners.setdefault(row.charge_ref, row.id) != row.id:
@@ -134,24 +137,28 @@ def finances(rows, now):
             yield detail
 
 
-def report(path: Path, *, now):
+def report(path: Path, *, now, manual=False):
     current = TypeAdapter(UtcTimestamp).validate_python(now)
     with path.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
-    batch = Batch.model_validate_json(strict_json(raw, max_bytes=MAX_BYTES))
-    ids = batch.hosts + batch.providers
+    batch = (Finance if manual else Batch).model_validate_json(strict_json(raw, max_bytes=MAX_BYTES))
+    hosts = () if manual else batch.hosts
+    ids = hosts + batch.providers
     if len(set(ids)) != len(ids):
         raise ValueError("duplicate resource")
-    costs = latest(batch.costs, current)
-    quotas = latest(batch.quotas, current)
+    source = "sanitized-export" if manual else "fixture"
+    costs = latest(batch.costs, current, source=source)
+    quotas = latest(batch.quotas, current, source=source)
     context = Context(costs=tuple(costs.values()), quotas=tuple(quotas.values()))
     validate_references(context, [{"type": "provider", "id": p} for p in batch.providers])
-    signals = latest(batch.signals, current)
-    if signals.keys() - set(batch.hosts):
+    signals = latest(() if manual else batch.signals, current)
+    if signals.keys() - set(hosts):
         raise ValueError("unknown host")
     lines = [f"Mô phỏng chỉ đọc · {current.isoformat()} · không cấp quyền",
              "Heartbeat (15 phút)"]
-    lines.extend(heartbeat(host, signals.get(host), current) for host in batch.hosts)
+    lines.extend(heartbeat(host, signals.get(host), current) for host in hosts)
+    if manual:
+        lines = [f"Bản ghi thủ công · {current.isoformat()} · chưa xác minh billing · không cấp quyền"]
     for label, rows in (("Chi phí", costs), ("Hạn mức", quotas)):
         lines.append(label)
         lines.extend(finances(rows, current) if rows else [UNKNOWN])
@@ -169,10 +176,11 @@ class Parser(argparse.ArgumentParser):
 def main(argv=None):
     parser = Parser(allow_abbrev=False, description="Báo cáo mô phỏng chỉ đọc")
     parser.add_argument("fixture", type=Path)
+    parser.add_argument("--manual-finance", action="store_true")
     parser.add_argument("--now", required=True, help="Thời điểm UTC")
     args = parser.parse_args(argv)
     try:
-        result = report(args.fixture, now=args.now)
+        result = report(args.fixture, now=args.now, manual=args.manual_finance)
     except (OSError, ValueError):
         parser.error("invalid input")
     print(result)
