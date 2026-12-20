@@ -3,7 +3,7 @@ import re
 from decimal import Decimal
 
 from app import advisor
-from app.incidents import describe
+from app.incidents import DISK_RESERVE, describe
 from app.retrieval import fold
 
 # Consume the entire question. Never drop an extra resource, condition or action.
@@ -49,6 +49,26 @@ def parse_request(question):
     return None
 
 
+def asks_incidents(question):
+    return (0 < len(question) <= 256 and question.isprintable()
+            and fold(question).rstrip("?.! ") in {
+                "may nao dang co su co", "may nao co su co", "co su co gi",
+                "kiem tra su co", "may nao dang qua tai", "may nao co canh bao",
+            })
+
+
+def incident_answer(report):
+    lines = [f"Kiểm tra chỉ đọc trên {report['source']} lúc {report['as_of']}. "
+             "Không xét chi phí, cấp quyền hay giao việc."]
+    for row in report["machines"]:
+        lines.append(f"{row['id']} [{row['source_ref']}] · {row['observed_at']}")
+        if row["incidents"]:
+            lines.extend(f"  {describe(item)}" for item in row["incidents"])
+        else:
+            lines.append("  Chưa thấy cảnh báo trong các chỉ số có dữ liệu.")
+    return dict(kind="rules", text="\n".join(lines), model_called=False, fallback=False, **report)
+
+
 def _candidate(row):
     fresh = row["freshness"] == "fresh"
     reasons = row["reasons"]
@@ -67,8 +87,7 @@ def _candidate(row):
     if row["quota"]:
         cite("quota", row["quota"], row["quota"]["pool_ref"])
 
-    # A local fixed-cost assumption alone can produce a zero estimate in
-    # advisor.evaluate, even before capacity checks the ledger and pool.
+    # Only display an actionable quote or explain a budget denial.
     cost = row["cost"]
     price_ok = row["eligible"] or reasons == ["over_budget"]
     amount = cost["estimate_microunits"] if price_ok else None
@@ -76,6 +95,9 @@ def _candidate(row):
                 pressure_sensors=row["pressure_sensors"], incidents=row["incidents"],
                 checks=[incident["check"] for incident in row["incidents"]],
                 access=row["access"] if fresh else "unknown",
+                free_cpu=row["evidence"]["free_cpu"] if fresh else None,
+                disk_free_mib=row["evidence"]["disk_free_mib"] if fresh else None,
+                privacy=row["evidence"]["privacy"] if fresh else "unknown",
                 ram_available_mib=row["ram_available_mib"] if fresh else None,
                 window_minutes=row["window_minutes"] if fresh else None,
                 quota_minutes=row["quota"]["remaining"] if row["quota"] else None,
@@ -96,6 +118,7 @@ def _describe(c, selected):
     tag = "chọn" if selected else ("đủ điều kiện" if c["eligible"] else "loại")
     why = ", ".join(advisor.CAPACITY_REASON_VI[r] for r in c["reasons"] if r != "incident")
     access = {"allow": "cho phép", "deny": "từ chối", "unknown": "chưa rõ"}[c["access"]]
+    privacy = {"private": "riêng tư", "public": "công khai", "unknown": "chưa rõ"}[c["privacy"]]
     price = "chưa rõ"
     if c["estimate_microunits"] is not None:
         basis = "phí cố định"
@@ -106,6 +129,8 @@ def _describe(c, selected):
         f"{c['id']} [{tag}]" + (f" — {why}." if why else ""),
         f"  RAM khả dụng {_quantity(c['ram_available_mib'], 'MiB')}, "
         f"thời gian cho phép {_quantity(c['window_minutes'], 'phút')}, quyền ghi nhận {access}.",
+        f"  CPU rảnh {_quantity(c['free_cpu'], 'CPU')}, đĩa trống {_quantity(c['disk_free_mib'], 'MiB')}, "
+        f"mức bảo mật {privacy}.",
         f"  Quota còn lại {_quantity(c['quota_minutes'], 'phút')}. Phí phát sinh ước tính {price}.",
     ]
     lines.extend(f"  {describe(item)}" for item in c["incidents"])
@@ -126,7 +151,7 @@ def answer(result):
         f"{decision} Mô phỏng theo quy tắc, chưa xếp hàng hay chạy tác vụ.",
         f"{job['ram_value']} {job['ram_unit']} RAM trong {job['minutes']} phút cần "
         f"{job['ram_mib']} + {job['headroom_mib']} dự phòng = {job['required_mib_with_headroom']} MiB.",
-        f"Yêu cầu {job['cpu']} CPU, {job['disk_mib']} MiB đĩa trước dự phòng, dữ liệu {privacy}. "
+        f"Yêu cầu {job['cpu']} CPU, {job['disk_mib']} MiB đĩa cộng {DISK_RESERVE} MiB dự phòng, dữ liệu {privacy}. "
         "Ngân sách không cho phép phát sinh thêm phí.",
         f"Nguồn {result['source']}, xét tại {result['as_of']}. Mẫu máy hết hạn từ giây {result['telemetry_ttl_seconds']}.",
     ]
@@ -136,6 +161,7 @@ def answer(result):
         lines.extend(_describe(candidate, candidate["id"] == selected))
     lines.append("Chưa xác minh với nhà cung cấp. Điện và phí cố định tính riêng. Không cấp quyền.")
     return dict(kind="rules", text="\n".join(lines), candidates=candidates,
+                permissions_are_authorization=False,
                 model_called=False, fallback=False, **{
                     key: result[key] for key in ("decision", "selected", "ranking", "source", "clock", "as_of",
                                                  "mode", "executed", "execution_enabled", "billing_verified", "job")

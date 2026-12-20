@@ -193,3 +193,7 @@ Từ c881541 trên feat/e480-pilot. [Handoff và kết quả](docs/sessions/2026
 - 20/12 ICT · [SYS-015/016](docs/sessions/2026-12-20-incidents.md) chốt 31 ca công khai giả lập theo đặc tả. Baseline 130ae2a khớp 23/31, thiếu 8 nhãn.
 
 - 20/12 ICT · [SYS-015](docs/sessions/2026-12-20-incidents.md) bổ sung PSI full, xung đột, thiếu cảm biến, chứng cứ và hướng dẫn chỉ đọc qua monitor, placement, capacity và consult. 31/31 ca giả lập khớp, 256 test liên quan đạt.
+
+## 20/12 ICT · SYS-015/016 offline
+
+Từ 130ae2a qua 738f438 và e883015. [Handoff và ngưỡng](docs/sessions/2026-12-20-incidents.md). Consult trả bằng chứng và hướng dẫn chỉ đọc khi hỏi sự cố hoặc mô phỏng chọn máy. Kiểm fallback, đồng hạng, thiếu quyền, dữ liệu cũ và mâu thuẫn. 880 test đạt, 31/31 ca giả lập khớp trọn. Chưa có nhãn lịch sử độc lập và chính sách từng máy được duyệt. Chưa nghiệm thu live.

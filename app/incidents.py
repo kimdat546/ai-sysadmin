@@ -17,6 +17,15 @@ RUNBOOK = {
 }
 
 
+HYPOTHESES = {
+    "offline": "Có thể gián đoạn đường truyền hoặc luồng heartbeat.",
+    "oom": "Có thể tiến trình đã vượt giới hạn RAM của nhóm.",
+    "disk": "Có thể dữ liệu hoặc log tích lũy trên phân vùng gốc.",
+    "memory": "Có thể nhu cầu RAM đang tăng.",
+    "pressure": "Tài nguyên chịu áp lực có thể làm chậm tác vụ.",
+}
+
+
 PRESSURE_CHECKS = {
     "memory_psi_60s": "Xem PSI bộ nhớ some trung bình 60 giây.",
     "memory_psi_full": "So sánh PSI bộ nhớ full với some cùng cửa sổ.",
@@ -35,7 +44,7 @@ def finding(row, code, evidence, **details):
     severity, check = RUNBOOK[code]
     if code == "pressure":
         check = " ".join(PRESSURE_CHECKS[key] for key in details["signals"]) + " " + check
-    return dict(code=code, severity=severity, check=check, source=row.source,
+    return dict(code=code, severity=severity, check=check, hypothesis=HYPOTHESES.get(code), source=row.source,
                 observed_at=row.observed_at.isoformat(), evidence=evidence, **details)
 
 
@@ -144,4 +153,5 @@ def describe(item):
                 f"{entry['condition']}. {item['check']}")
     reasons = ", ".join(f"{e['field']}={e['value'] if e['value'] is not None else 'chưa rõ'} "
                         f"({e['condition']}, {e['source_ref'] or 'thiếu nguồn'})" for e in item["evidence"])
-    return f"[{item['severity']}/{item['code']}] {item['observed_at']} · {reasons}. {item['check']}"
+    hypothesis = f" {item['hypothesis']}" if item["hypothesis"] else ""
+    return f"[{item['severity']}/{item['code']}] {item['observed_at']} · {reasons}.{hypothesis} {item['check']}"

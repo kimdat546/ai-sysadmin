@@ -189,3 +189,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · [SYS-015/016](docs/sessions/2026-12-20-incidents.md) chốt 31 ca công khai giả lập theo đặc tả. Baseline 130ae2a khớp 23/31, thiếu 8 nhãn.
 
 - 20/12 ICT · [SYS-015](docs/sessions/2026-12-20-incidents.md) bổ sung PSI full, xung đột, thiếu cảm biến, chứng cứ và hướng dẫn chỉ đọc qua monitor, placement, capacity và consult. 31/31 ca giả lập khớp, 256 test liên quan đạt.
+
+- 20/12 ICT · [SYS-015/016](docs/sessions/2026-12-20-incidents.md) dùng chung chẩn đoán cho câu hỏi sự cố và chọn máy, phân biệt giả thuyết với số đo, chặn nguồn trộn lẫn, ẩn quyền và giá quá hạn. 880 test đạt.

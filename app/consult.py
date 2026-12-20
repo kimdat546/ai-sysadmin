@@ -68,17 +68,20 @@ def consult(question: str, now: str, respond: Callable[[str], str] | None = None
 
 def _reply(args):
     request = capacity_advice.parse_request(args.question)
+    incident_query = capacity_advice.asks_incidents(args.question)
     source = args.fixture or args.snapshot
-    if not request and not (source or args.evidence or args.finance):
+    if not request and not incident_query and not (source or args.evidence or args.finance):
         return asdict(consult(args.question, args.now).final), 0
-    if not request:
+    if not request and not incident_query:
         reason = "unsupported_question"
-        hint = "Cần một yêu cầu RAM và thời lượng rõ ràng, ví dụ “Máy nào đủ 4 GB RAM trong 30 phút?”"
+        hint = "Hỏi “Máy nào đang có sự cố?” hoặc nêu RAM và thời lượng như “4 GB trong 30 phút”."
     elif not source:
         reason = "missing_source"
         hint = "Cần mẫu máy từ --fixture hoặc --snapshot."
     else:
         try:
+            if incident_query:
+                return capacity_advice.incident_answer(capacity.diagnose(args)), 0
             result = capacity.assess(args, *request)
         except capacity.EvidenceError as exc:
             reason = str(exc)

@@ -79,3 +79,36 @@ def test_direct_triage_and_stricter_job_age():
         assert result["telemetry_ttl_seconds"] == 900
         assert result["candidates"][0]["incidents"] == incidents
         assert result["decision"] == "queue"
+
+
+@pytest.mark.parametrize("time,code", [
+    ("2026-12-20T05:15:00Z", "stale"), ("2026-12-20T04:59:59Z", "future"),
+])
+def test_noncurrent_snapshot_has_no_effective_grants_or_price(time, code):
+    result = schedule(Request.model_validate_json(DATA), time)
+    row, = result["candidates"]
+    assert row["access"] == row["status"] == "unknown"
+    assert row["cost"]["estimate_microunits"] is row["ram_available_mib"] is row["window_minutes"] is None
+    assert row["evidence"]["access"] == "allow" and row["evidence"]["ram_available_mib"] == 4096
+    assert [item["code"] for item in row["incidents"]] == [code]
+    assert {"cost_unknown", "permission_unknown", "ram_unknown", "window_unknown"} <= set(row["reasons"])
+    assert not result["permissions_are_authorization"] and not result["execution_enabled"]
+
+
+def test_no_mixing_synthetic_and_manual_candidates():
+    data = json.loads(DATA)
+    data["nodes"].append(dict(data["nodes"][0], id="manual", source="sanitized-export"))
+    with pytest.raises(ValueError):
+        Request.model_validate_json(json.dumps(data))
+
+
+@pytest.mark.parametrize("time", [1797746400, "2026-12-20T05:00:00.0000001Z"])
+def test_placement_uses_same_strict_utc_as_evidence(time):
+    with pytest.raises(ValueError):
+        plan(observed_at=time)
+
+
+def test_reserve_boundary_is_not_an_incident():
+    for disk, expected in ((1535, ["disk_reserve"]), (1536, [])):
+        row, = plan(disk_free_mib=disk)["candidates"]
+        assert row["reasons"] == expected and not row["incidents"]

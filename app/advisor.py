@@ -105,7 +105,7 @@ def _estimate(machine: Machine, job: Job):
     if cost.basis == "fixed_sunk":
         if cost.currency is None:
             return None, None, "chưa rõ đơn vị tiền của chi phí cố định"
-        return 0, cost.currency, "chi phí cố định đã trả, phát sinh thêm 0 (không tính điện)"
+        return 0, cost.currency, "theo giả định phí cố định, phát sinh thêm 0 (không tính điện)"
     if cost.basis == "metered":
         micro = -(-cost.rate_microunits_per_hour * job.minutes // 60)  # round up
         return micro, cost.currency, "tính theo giờ, làm tròn lên"
@@ -123,9 +123,15 @@ def evaluate(machine: Machine, job: Job, now: datetime, *, telemetry=False):
         freshness = "stale"
     else:
         freshness = "fresh"
+    if telemetry and freshness != "fresh":
+        # Keep the original sample in placement.evidence only. Its permission,
+        # price and capacity cannot describe the machine at the decision time.
+        machine = machine.model_copy(update=dict(
+            access="unknown", status="unknown", ram_available_mib=None,
+            window_minutes=None, cost=CostModel(basis="unknown")))
     if machine.access != "allow":
         reasons.append("permission_denied" if machine.access == "deny" else "permission_unknown")
-    status = "unknown" if telemetry and freshness != "fresh" else machine.status
+    status = machine.status
     if status != "online":
         reasons.append("status_" + status)
     if machine.ram_available_mib is None:

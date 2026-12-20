@@ -61,6 +61,19 @@ Xem status trước khi dùng dẫn chứng. Khi thiếu căn cứ, các đoạn
 
 CLI chỉ in kết quả cuối, không gọi model. `quote` là nguyên văn từ fixture kèm [id] trong text, id, tài liệu, giờ quan sát và giờ xét. `abstain` là từ chối. Khi truyền hàm phản hồi offline vào `consult`, chỉ câu khớp nguyên đoạn và đúng mã trong ngoặc vuông mới nhận nhãn `model`. Chỉ hiển thị `Review.final`. [Handoff và số liệu phát lại](docs/sessions/2026-12-20-consult.md).
 
+### V0.4 và V0.5 · Kiểm tra sự cố trước khi chọn máy
+
+    .venv/bin/python -B -m app.consult "Máy nào đang có sự cố?" \
+      --fixture fixtures/dashboard.json --evidence fixtures/capacity-limits.json \
+      --now 2026-12-20T06:00:00Z --text
+    .venv/bin/python -B -m app.placement fixtures/placement.json --at 2026-12-20T05:15:00Z
+    .venv/bin/python -B -m evaluations.incidents
+
+- Với câu “Máy nào đang có sự cố?” hoặc “Kiểm tra sự cố”, consult chỉ đọc mẫu và bằng chứng bổ sung nếu có. Không cần job, không đọc hóa đơn hay xét quyền chạy. Bỏ `--text` để xem `machines[].incidents`, gồm mức độ, nguồn, giờ quan sát, trường đo, điều kiện, giả thuyết nếu có và bước kiểm tra chỉ đọc.
+- Lệnh đầu chưa thấy cảnh báo trên các chỉ số đã cung cấp. Bỏ `--evidence` sẽ thấy thiếu trạng thái, CPU cấp được và bộ đếm OOM. Với Dashboard, `pressure_sensors` liệt kê cảm biến có số đo, mảng trống dẫn đến `incomplete`, null khi mẫu hết hạn. Không suy diễn tín hiệu bị thiếu. Lệnh placement dùng dạng tệp riêng, ví dụ trên chạm đúng giây 900 nên trả `queue`.
+- Khi hỏi chọn máy với cùng mẫu, mọi sự cố đều loại máy đó, gồm cả `conflict` và `incomplete`. Các máy còn lại phải qua kiểm tra quyền, privacy, tài nguyên, thời hạn và ngân sách. Capacity còn kiểm hóa đơn và quota. Ưu tiên phí phát sinh thấp, rồi RAM dư nhiều, rồi mã máy tăng dần. Không có máy phù hợp thì `queue` chỉ là đề xuất chờ.
+- [Nguồn ngưỡng, quy tắc mô phỏng và kết quả 31 ca giả lập](docs/sessions/2026-12-20-incidents.md). Số đo tức thời không cho biết xu hướng dài hạn. Chỉ dùng tệp công khai hoặc đã làm sạch, không trộn fixture với dữ liệu xuất thủ công.
+
 ### Hỏi bằng tiếng Việt về máy, quyền và chi phí
 
     .venv/bin/python -m app.consult "Tôi cần 4 GB RAM trong 30 phút, nên chọn máy nào?" \

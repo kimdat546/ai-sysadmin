@@ -501,3 +501,58 @@ def test_legacy_missing_pressure_and_cross_platform_sample(tmp_path, documents):
     assert b["pressure_sensors"] == ["thermal"]
     assert [i["code"] for i in b["incidents"]] == ["conflict"]
     assert "960" not in reply["text"]
+
+
+def test_diagnosis_only_cli_matches_scheduling_without_price_or_job(tmp_path, documents):
+    documents[0][0].update(temp_dc=900)
+    documents[1]["limits"][0].update(oom_last_15m=1)
+    args = sources(tmp_path, documents)
+    scheduled = cli("app.capacity", *JOB, *args)
+    reply = cli("app.consult", "Máy nào đang có sự cố?", *args[:-2])
+    assert reply["machines"][0]["incidents"] == scheduled["candidates"][0]["incidents"]
+    assert not {"selected", "ranking", "job", "decision"} & reply.keys()
+    assert "demo-ledger" not in str(reply) and "demo-provider" not in str(reply)
+    assert not reply["model_called"] and not reply["execution_enabled"] and not reply["executed"]
+    assert "Có thể" in reply["text"] and "OOM" in reply["text"] and "90 °C" in reply["text"]
+    assert reply["machines"][0]["incidents"][0]["hypothesis"] in reply["text"]
+    assert cli("app.consult", "kiem tra su co", *args)["text"] == reply["text"]
+    assert cli("app.consult", "Có sự cố gì?", "--now", NOW, code=2)["reason"] == "missing_source"
+    bad = cli("app.consult", "Kiểm tra sự cố và restart", *args, code=2)
+    assert bad["reason"] == "unsupported_question" and "machines" not in bad
+    assert not (tmp_path / "history.sqlite").exists()
+
+
+def test_diagnosis_missing_source_and_expired_observations(tmp_path, documents):
+    args = sources(tmp_path, documents)
+    normal = cli("app.consult", "Có sự cố gì?", *args)
+    assert not normal["machines"][0]["incidents"] and "có dữ liệu" in normal["text"]
+    reply = cli("app.consult", "Có sự cố gì?", *args[:4])
+    finding, = reply["machines"][0]["incidents"]
+    assert finding["code"] == "incomplete" and finding["hypothesis"] is None
+    assert all(f["source_ref"] is None for f in finding["evidence"])
+    documents[1]["limits"][0]["event"] = "disconnected"
+    docs = sources(tmp_path, documents, now="2026-12-20T06:15:00Z")
+    expired = cli("app.consult", "Có sự cố gì?", *docs)
+    row, = expired["machines"]
+    assert row["pressure_sensors"] is None and row["freshness"] == "stale"
+    assert [item["code"] for item in row["incidents"]] == ["stale"]
+    assert "offline" not in str(expired) and "disconnected" not in str(expired)
+    documents[0][0]["private-marker"] = "private-marker"
+    bad = cli("app.consult", "Có sự cố gì?", *sources(tmp_path, documents), code=2)
+    assert bad["reason"] == "invalid_samples" and "private-marker" not in str(bad)
+
+
+def test_current_resources_and_unknown_finance_in_cli(tmp_path, documents):
+    args = sources(tmp_path, documents)
+    result = cli("app.capacity", *JOB, *args[:-2])
+    row, = result["candidates"]
+    assert row["cost"]["estimate_microunits"] is None and "đã trả" not in str(result)
+    assert not result["permissions_are_authorization"] and not result["execution_enabled"]
+    reply = cli("app.consult", QUESTION, *args, "--cpu", "2", "--disk-mib", "3073")
+    row, = reply["candidates"]
+    assert row["reasons"] == ["cpu", "disk_reserve"]
+    assert row["free_cpu"] == 1 and row["disk_free_mib"] == 4096 and row["privacy"] == "private"
+    assert "1024 MiB dự phòng" in reply["text"] and "4096 MiB" in reply["text"]
+    expired = cli("app.consult", QUESTION, *sources(tmp_path, documents, now="2026-12-20T06:15:00Z"))
+    row, = expired["candidates"]
+    assert row["free_cpu"] is row["disk_free_mib"] is None and row["privacy"] == "unknown"

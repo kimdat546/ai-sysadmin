@@ -18,3 +18,21 @@ Chạy `.venv/bin/python -B -m evaluations.incidents`. [Trình chấm](../../eva
 [Phân loại](../../app/incidents.py) dùng chung cho monitor và placement. Monitor chỉ xét trường có trong hợp đồng của từng chuỗi, không ghép giờ hoặc lấy RAM thay heartbeat. Capacity bổ sung tín hiệu Dashboard khi mẫu còn mới. Đối với máy có nền tảng xác định, cảm biến khác nền tảng là conflict, không dùng giá trị đó để kết luận quá tải. lab giả lập không ràng buộc nền tảng. Mỗi sự cố có mức độ, giờ UTC, trường đo, điều kiện, nguồn và hướng dẫn kiểm tra chỉ đọc. Thiếu nguồn bổ sung để null. Consult giữ mã và trích dẫn trong JSON, diễn giải trên --text. Lịch sử capacity-v1 chỉ ghi mã incident chung.
 
 Đo lại cùng fixture và trình chấm 738f438 khớp 31/31 ca, TP 35, FP 0, FN 0, precision/recall/F1 micro đều 100%. 256 test liên quan đạt, có ca độc lập kiểm phép tính điểm khi đoán sai, PSI ba cửa sổ, nguồn, dữ liệu riêng, xung đột, đảo thứ tự ba máy và fallback. CLI monitor lúc 06:00 UTC ngày 19 trả demo-a stale, demo-c offline, demo-d chưa có heartbeat dù có RAM. Chưa kiểm lịch sử thật hoặc duyệt chính sách.
+
+## SYS-016 và câu hỏi sự cố sau e883015
+
+[CLI và ví dụ](../../README.md#v04-và-v05--kiểm-tra-sự-cố-trước-khi-chọn-máy). Hỏi sự cố dùng cùng đường kiểm tra nguồn và phân loại như capacity. Không cần dựng job. Không xét hóa đơn và không dùng --finance ở chế độ này. Chỉ hỗ trợ các mẫu câu cố định trong capacity_advice, có thể bỏ dấu. Không chuyển câu có lệnh sang tra cứu khi đã chỉ rõ tệp. Giả thuyết được tách khỏi quan sát, nguyên nhân gốc chưa xác định.
+
+- Placement từ chối nguồn trộn lẫn và yêu cầu cùng định dạng UTC với monitor. Tách số đo gốc trong evidence khỏi quyền, giá, RAM và thời lượng hiệu lực khi mẫu đã cũ hoặc ở tương lai. Mẫu Dashboard tương lai bị từ chối ngay khi đọc lô. Tuổi tối đa ngắn hơn do job vẫn áp dụng. Billing và quota có đồng hồ riêng, quá 24 giờ hoặc sai kỳ chặn chọn máy. Khi thiếu căn cứ tài chính capacity không in ước tính 0. Mọi quyền trên tệp chỉ là khai báo.
+- Chạy CLI thật trên hai máy giả lập từ .local lúc 06:00 UTC ngày 20/12. Máy 8192 MiB có OOM 1, PSI memory full 10 s bằng 1 bp và nhiệt độ 90,1 °C. Câu hỏi sự cố và câu hỏi chọn máy trả cùng dấu hiệu và nguồn. Với 4 GB trong 30 phút, capacity và consult giữ duy nhất lab 4578 MiB. Với fixtures/placement.json, 05:14:59.999999 UTC chọn demo-a, 05:15:00 UTC queue và quyền unknown.
+- [Test ba máy](../../tests/test_capacity.py) kiểm đảo thứ tự đầu vào và bằng chứng, loại máy dư RAM nhất vì PSI mâu thuẫn, phân hạng hai máy đồng hạng theo ID, chuyển sang máy kế khi privacy không đạt và queue khi thiếu quyền máy cuối. Không cộng quota hay đặt chỗ cho nhiều máy. Kiểm riêng schema 1 thiếu cảm biến, trường ngoài danh sách, nội dung riêng trong lỗi và DB. Tệp nhập vẫn cần được làm sạch trước, kể cả slug. CLI capacity chi tiết dành cho người vận hành, không công bố đầu ra từ nguồn riêng.
+
+### Xác minh
+
+    TMPDIR="$PWD/.local/tmp" .venv/bin/python -B -W error -m pytest -q -p no:cacheprovider --tb=short
+
+Python 3.12.13 đạt 880 kiểm thử trong 15,56 giây, gồm khôi phục offline. Đo lại 31/31, TP 35, FP 0, FN 0 trên cùng fixture. git diff --check sạch. Chỉ commit local. Không mở đề kín, chạy model, cloud, SSH, tác vụ hạ tầng, CI, push hay deploy. Không phát sinh phí dịch vụ, điện và phí cố định chưa phân bổ.
+
+### Còn mở
+
+SYS-015 cần review ngưỡng theo từng nguồn và đối chiếu lịch sử có nhãn độc lập được phép dùng. SYS-016 cần chính sách từng máy được duyệt, xác minh nguồn cấp quyền, bảo mật, giới hạn tài nguyên, giá và quota. Mẫu đơn không thay bằng chứng thời gian của M6 và không đủ cho thực thi. Không thay đổi gate của SYS-011/012/013/014/019/020/023.

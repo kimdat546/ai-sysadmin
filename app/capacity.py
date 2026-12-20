@@ -12,7 +12,7 @@ from app import advisor, dashboard, incidents
 from app.contracts import Observation, TELEMETRY_TTL, telemetry_freshness, view
 from app.json_input import strict_json
 from app.monitor import Finance, financial_rows, quota_remaining
-from app.placement import Node, Request, finalize, schedule
+from app.placement import Node, Request, diagnostics, finalize, schedule
 from app.registry import Count, MAX_BYTES, Slug, UtcTimestamp, now_utc
 
 
@@ -131,7 +131,7 @@ def pressure_signals(sample):
     return list(incidents.pressure(sample)[0])
 
 
-def plan(args, job):
+def _observations(args):
     live = args.live_ardia is not None
     if live:
         if args.now is not None or args.evidence or args.finance:
@@ -151,28 +151,46 @@ def plan(args, job):
         limits = _limits(args.evidence, samples, source)
     except ValueError as exc:
         raise EvidenceError("invalid_limits") from exc
+    nodes = tuple(_node(s, limits.get(s.node), source, now, i)
+                  for i, s in enumerate(samples.values(), 1))
+    observations = {node.id: (sample, limits[sample.node].source_ref if sample.node in limits else None)
+                    for node, sample in zip(nodes, samples.values(), strict=True)}
+    return source, now, nodes, observations, limits
+
+
+def diagnose(args):
+    """Offline incident questions need neither a fictitious job nor a ledger."""
+    if args.live_ardia is not None:
+        raise ValueError("offline only")
+    source, now, nodes, observations, _ = _observations(args)
+    rows = []
+    for node in nodes:
+        sample, ref = observations[node.id]
+        freshness = telemetry_freshness(now - node.observed_at)
+        rows.append(dict(id=node.id, observed_at=node.observed_at.isoformat(), freshness=freshness,
+                         source_ref=node.source_ref, limits_ref=ref,
+                         **diagnostics(node, freshness, sample, ref)))
+    return dict(source=source, as_of=now.isoformat(), machines=rows, executed=False, execution_enabled=False)
+
+
+def plan(args, job):
+    source, now, nodes, observations, limits = _observations(args)
     try:
         costs, quotas = financial_rows(_file(args.finance, Finance), now, source) if args.finance else ({}, {})
     except ValueError as exc:
         raise EvidenceError("invalid_finance") from exc
     charges = {item.charge_ref: item for item in costs.values()}
     pools = {item.pool_ref: item for item in quotas.values()}
-    nodes = tuple(_node(s, limits.get(s.node), source, now, i)
-                  for i, s in enumerate(samples.values(), 1))
     request = Request(job=job, nodes=nodes, cpu=args.cpu, disk_mib=args.disk_mib, privacy=args.privacy)
-    result = schedule(request, now, limits_refs={key: item.source_ref for key, item in limits.items()})
+    result = schedule(request, now, observations=observations)
     result.update(source=source, clock="system" if args.now is None else "replay",
                   billing_verified=False, execution_enabled=False)
-    for sample, node, row in zip(samples.values(), nodes, result["candidates"], strict=True):
-        evidence = limits.get(sample.node)
-        row["evidence"].update(sample_schema=sample.version, cpu_bp=sample.cpu_bp,
-                               limits_ref=evidence.source_ref if evidence else None)
-        row["pressure_sensors"] = None
-        if row["freshness"] == "fresh":
-            row["pressure_sensors"] = incidents.add_pressure(row["incidents"], node, sample)
-            if row["incidents"] and "incident" not in row["reasons"]:
-                row["reasons"].append("incident")
-        _finance(row, evidence, charges, pools, now, job.minutes)
+    for row in result["candidates"]:
+        sample, ref = observations[row["id"]]
+        row["evidence"].update(sample_schema=sample.version, cpu_bp=sample.cpu_bp, limits_ref=ref)
+        _finance(row, limits.get(sample.node), charges, pools, now, job.minutes)
+        if any(reason.startswith(("billing_", "quota_", "period_")) for reason in row["reasons"]):
+            row["cost"].update(estimate_microunits=None, note="Chưa đủ căn cứ về hóa đơn hoặc quota.")
     return finalize(result)
 
 

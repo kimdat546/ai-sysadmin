@@ -7,7 +7,7 @@ from pydantic import Field, TypeAdapter, model_validator
 
 from app.advisor import AdvisorParser, Count, Job, Machine, Strict, recommend
 from app.contracts import TELEMETRY_TTL, telemetry_freshness
-from app.incidents import DISK_RESERVE, RUNBOOK, classify
+from app.incidents import DISK_RESERVE, RUNBOOK, add_pressure, classify
 from app.json_input import strict_json
 from app.registry import MAX_BYTES, UtcTimestamp
 
@@ -39,30 +39,38 @@ class Request(Strict):
 def triage(node, now, *, dashboard=False):
     """Keep the previous call signature. All telemetry uses the Machines cutoff."""
     current = TypeAdapter(UtcTimestamp).validate_python(now)
-    return _incidents(node, telemetry_freshness(current - node.observed_at), node.source_ref)
+    return diagnostics(node, telemetry_freshness(current - node.observed_at))["incidents"]
 
 
-def _incidents(node, freshness, limits_ref):
+def diagnostics(node, freshness, sample=None, limits_ref=None):
     fields = ("status", "oom_last_15m", "disk_free_mib", "ram_available_mib", "free_cpu")
-    return classify(node, freshness, {key: getattr(node, key) for key in fields}, limits_ref=limits_ref)
+    values = {key: getattr(node, key) for key in fields}
+    ref = limits_ref if sample is not None else node.source_ref
+    findings = classify(node, freshness, values, limits_ref=ref)
+    result = {"incidents": findings}
+    if sample is not None:
+        result["pressure_sensors"] = add_pressure(findings, node, sample) if freshness == "fresh" else None
+    return result
 
 
-def schedule(request: Request, now, *, dashboard=False, limits_refs=None):
+def schedule(request: Request, now, *, dashboard=False, observations=None):
     now = TypeAdapter(UtcTimestamp).validate_python(now)
     result = recommend(request.nodes, request.job, now, telemetry=True)
-    result["telemetry_ttl_seconds"] = int(TELEMETRY_TTL.total_seconds())
+    result.update(telemetry_ttl_seconds=int(TELEMETRY_TTL.total_seconds()),
+                  execution_enabled=False, permissions_are_authorization=False)
     for node, row in zip(request.nodes, result["candidates"], strict=True):
-        ref = limits_refs.get(node.id) if limits_refs is not None else node.source_ref
-        row["incidents"] = _incidents(node, row["freshness"], ref)
+        sample, ref = observations[node.id] if observations is not None else (None, None)
+        row.update(diagnostics(node, row["freshness"], sample, ref))
         row["evidence"] = node.model_dump(mode="json", exclude={"cost"})
         reasons = row["reasons"]
         if row["incidents"]:
             reasons.append("incident")
-        if node.privacy == "unknown" or (request.privacy == "private" and node.privacy != "private"):
+        fresh = row["freshness"] == "fresh"
+        if not fresh or node.privacy == "unknown" or (request.privacy == "private" and node.privacy != "private"):
             reasons.append("privacy")
-        if node.free_cpu is None or node.free_cpu < request.cpu:
+        if not fresh or node.free_cpu is None or node.free_cpu < request.cpu:
             reasons.append("cpu")
-        if node.disk_free_mib is None or node.disk_free_mib < request.disk_mib + DISK_RESERVE:
+        if not fresh or node.disk_free_mib is None or node.disk_free_mib < request.disk_mib + DISK_RESERVE:
             reasons.append("disk_reserve")
     result["job"].update(request.model_dump(exclude={"nodes", "job"}))
     return finalize(result)
