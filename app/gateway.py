@@ -285,7 +285,7 @@ def pending(db):
 def _workers(db, *, recovery=False):
     _require_operational(db)
     # SQLite releases its writer lock during adapter work. Keep a separate shared
-    # lock through dispatch and settlement. The OS closes it on process death.
+    # lock through settlement AND the lifetime of any surviving fixture child.
     path = next(row[2] for row in db.execute("PRAGMA database_list") if row[1] == "main")
     if not path:
         if recovery:
@@ -294,12 +294,14 @@ def _workers(db, *, recovery=False):
         return
     if os.stat(path).st_nlink != 1:
         raise ValueError("ambiguous ledger path")
-    fd = os.open(path + ".workers", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    access = os.O_RDWR if recovery else os.O_RDONLY
+    fd = os.open(path + ".workers", os.O_CREAT | access | os.O_NOFOLLOW, 0o600)
     try:
         mode = fcntl.LOCK_EX if recovery else fcntl.LOCK_SH
         fcntl.flock(fd, mode | fcntl.LOCK_NB)
-        yield
+        yield fd
     finally:
+        # No explicit LOCK_UN: the child shares this open file description.
         os.close(fd)
 
 
@@ -377,7 +379,7 @@ def execute(db, task: drill.Task, approval: drill.MockApproval, clock, *, adapte
     Legacy Python callbacks are synchronous trusted test hooks only. They run
     in the parent and must return on their own.
     """
-    with _workers(db):
+    with _workers(db) as guard, _gateway_worker.inherit_guard(guard):
         return _execute(db, task, approval, clock, adapter)
 
 

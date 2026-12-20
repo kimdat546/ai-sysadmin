@@ -9,6 +9,7 @@ from pathlib import Path
 import select
 import signal
 import sqlite3
+import subprocess
 import sys
 from threading import Barrier, Event
 from time import monotonic
@@ -341,9 +342,6 @@ def receipt(attempt, used=1):
 
 @pytest.mark.parametrize("used", [0, 1])
 def test_process_exit_reopen_and_recover(tmp_path, used):
-    import subprocess
-    import sys
-
     path = tmp_path / "crash.sqlite"
     later = NOW + 2 * MINUTE
     with closing(sqlite3.connect(path)) as db:
@@ -846,7 +844,12 @@ class TestFixtureWatchdog:
                         g.recover(other, receipt(attempt, 0))
                 if sys.platform == "linux":
                     handles = Path(f"/proc/{child.pid}/fd")
-                    assert {p.name for p in handles.iterdir()} <= {"0", "1", "2"}
+                    guard, = (p for p in handles.iterdir() if int(p.name) > 2)
+                    assert guard.samefile(str(path) + ".workers")
+                    info = (handles.parent / "fdinfo" / guard.name).read_text()
+                    flags, = (line.split()[1] for line in info.splitlines()
+                              if line.startswith("flags:"))
+                    assert int(flags, 8) & os.O_ACCMODE == os.O_RDONLY
                 raise KeyboardInterrupt
 
             monkeypatch.setattr(child, "wait", interrupt)
@@ -933,3 +936,182 @@ class TestFixtureWatchdog:
         with pytest.raises(ValueError):
             g.FixtureAdapter(api="unused")
         assert not children
+
+    def test_stdio_cannot_replace_guard(self, children):
+        with worker.inherit_guard(0):
+            with pytest.raises(OSError, match="stdio"):
+                worker.run(g.FixtureCase.USED)
+        assert not children
+        assert worker.run(g.FixtureCase.USED) == "used"
+
+
+def _fixture_process(entry, path, scenario):
+    script = ("import runpy, sys; from pathlib import Path; "
+              f"runpy.run_path(sys.argv[1])['{entry}'](Path(sys.argv[2]), sys.argv[3])")
+    return [sys.executable, "-B", "-c", script, str(Path(__file__).resolve()), str(path), scenario]
+
+
+def _dispatch_until_killed(path, scenario):
+    """Park only the fixture parent at its first wait, after real worker output."""
+    spawn = worker._spawn
+
+    def observe(case):
+        if scenario == "control":
+            # Recreate the old descriptor boundary without changing recovery.
+            with worker.inherit_guard(None):
+                child = spawn(case)
+        else:
+            child = spawn(case)
+        wait = child.wait
+
+        def rendezvous(timeout=None):
+            child.wait = wait
+            assert select.select([child.stdout], [], [], 2)[0]
+            assert child.stdout.read(7) == b"unused\n" and child.poll() is None
+            print(child.pid, flush=True)
+            select.select([sys.stdin], [], [], 3)  # EOF or timeout also triggers cleanup.
+            raise AssertionError("fixture parent survived the rendezvous")
+
+        child.wait = rendezvous
+        return child
+
+    worker._spawn = observe
+    route = LOCAL if scenario == "free" else API
+    if route == LOCAL:
+        # Exercise an ignored and blocked alarm inherited across exec.
+        signal.signal(signal.SIGALRM, signal.SIG_IGN)
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+    with closing(sqlite3.connect(path)) as db:
+        g.initialize(db)
+        g.register(db, period(offer(route, remaining_calls=1 if route == LOCAL else 2),
+                              budget_microusd=route.cost_per_call_microusd))
+        run(db, task(routes=(route,)), g.FixtureAdapter(g.FixtureCase.HANG, g.FixtureCase.HANG))
+    raise AssertionError("fixture parent returned")
+
+
+@contextmanager
+def _adopt_fixture(path, scenario):
+    """This fresh Linux interpreter owns only the test parent and its one child."""
+    import ctypes
+
+    # PR_SET_CHILD_SUBREAPER confines adoption to this driver, never pytest or PID 1.
+    if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:
+        raise RuntimeError("fixture subreaper unavailable")
+    with subprocess.Popen(_fixture_process("_dispatch_until_killed", path, scenario),
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as parent:
+        pidfd = None
+        try:
+            assert select.select([parent.stdout], [], [], 5)[0]
+            pid = int(os.read(parent.stdout.fileno(), 32))
+            pidfd = os.pidfd_open(pid)
+            assert f"PPid:\t{parent.pid}" in Path(f"/proc/{pid}/status").read_text().splitlines()
+            yield parent, pid, pidfd
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+            parent.wait(timeout=2)
+            if pidfd is not None:
+                try:
+                    if not select.select([pidfd], [], [], 0)[0]:
+                        # On failure only, verify adoption before signalling the pinned child.
+                        if os.waitpid(pid, os.WNOHANG) == (0, 0):
+                            signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+                            assert select.select([pidfd], [], [], 2)[0]
+                finally:
+                    os.close(pidfd)
+            # Drain even on failure before the handshake (worker alarm, outer timeout).
+            with pytest.raises(ChildProcessError):
+                while True:
+                    os.waitpid(-1, 0)
+
+
+def _check_parent_loss(path, scenario):
+    route = LOCAL if scenario == "free" else API
+    job = task(routes=(route,))
+    replay = Mock(return_value=g.Result.USED)
+    with _adopt_fixture(path, scenario) as (parent, pid, pidfd), closing(
+            sqlite3.connect(path, timeout=0)) as db:
+        (state, attempt), = g.pending(db)
+        assert state == "reserved" and attempt.provider == route.provider
+        proof = receipt(attempt, 0)
+        with pytest.raises(BlockingIOError):
+            g.recover(db, proof)
+        db.execute("BEGIN IMMEDIATE")
+        db.rollback()
+
+        parent.kill()  # Only our direct, unreaped Popen child.
+        assert parent.wait(timeout=2) == -signal.SIGKILL
+        lost = monotonic()
+        assert not select.select([pidfd], [], [], 0)[0]
+        if scenario == "cleanup":
+            raise InterruptedError("synthetic driver failure")
+        db.execute("BEGIN IMMEDIATE")
+        db.rollback()
+        if scenario == "control":
+            # Probe exclusivity only. Never settle or reissue while a child lives.
+            with g._workers(db, recovery=True):
+                assert not select.select([pidfd], [], [], 0)[0]
+        else:
+            for used in (0, 1):
+                with pytest.raises(BlockingIOError):
+                    g.recover(db, receipt(attempt, used))
+        with pytest.raises(ValueError, match="unmatched"):
+            g.reconcile(db, attempt, g.Result.UNUSED)
+        assert run(db, job, replay)["outcome"] == "reserved"
+        assert run(db, task("other", (route,)), replay)["outcome"] == "no_route"
+        check_usage(db, held=1, route=route)
+        backup = path.with_suffix(".copy")
+        with inspect_copy(backup, snapshot(db, backup)) as copy:
+            assert g.pending(copy) == [(state, attempt)]
+            check_usage(copy, held=1, route=route)
+            with pytest.raises(PermissionError):
+                g.recover(copy, proof)
+        assert not select.select([pidfd], [], [], 0)[0]
+        assert select.select([pidfd], [], [], 8)[0]
+        elapsed = monotonic() - lost
+        assert 3 < elapsed < 8
+        adopted, status = os.waitpid(pid, 0)
+        assert adopted == pid and os.waitstatus_to_exitcode(status) == -signal.SIGALRM
+        with pytest.raises(ChildProcessError):
+            os.waitpid(-1, os.WNOHANG)
+
+        assert g.pending(db) == [(state, attempt)]
+        check_usage(db, held=1, route=route)
+        assert run(db, job, replay)["outcome"] == "reserved"
+        g.recover(db, receipt(attempt))
+        changes = db.total_changes
+        g.recover(db, receipt(attempt))
+        assert db.total_changes == changes and not g.pending(db)
+        with pytest.raises(ValueError, match="unmatched"):
+            g.recover(db, proof)
+        check_usage(db, used=1, route=route)
+        assert run(db, job, replay)["outcome"] == "used"
+        replay.assert_not_called()
+        print(f"{elapsed:.3f}")
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not hasattr(os, "pidfd_open"),
+                    reason="Linux subreaper and pidfd required")
+@pytest.mark.parametrize("scenario", ["control", "paid", "free"])
+def test_parent_sigkill(tmp_path, scenario, record_property):
+    driver = subprocess.run(_fixture_process("_check_parent_loss", tmp_path / "ledger.sqlite", scenario),
+                            timeout=20, capture_output=True, text=True)
+    assert driver.returncode == 0, driver.stderr
+    record_property("orphan_seconds_" + scenario, float(driver.stdout))
+
+
+def _interrupt_driver(path, scenario):
+    with pytest.raises(InterruptedError, match="synthetic driver failure"):
+        _check_parent_loss(path, scenario)
+    with pytest.raises(ChildProcessError):
+        os.waitpid(-1, os.WNOHANG)
+    with closing(sqlite3.connect(path)) as db, g._workers(db, recovery=True):
+        check_usage(db, held=1)
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not hasattr(os, "pidfd_open"),
+                    reason="Linux subreaper and pidfd required")
+def test_parent_sigkill_cleanup_on_error(tmp_path):
+    driver = subprocess.run(_fixture_process("_interrupt_driver", tmp_path / "ledger.sqlite", "cleanup"),
+                            timeout=20, capture_output=True, text=True)
+    assert driver.returncode == 0, driver.stderr

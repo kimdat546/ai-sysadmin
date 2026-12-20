@@ -1,10 +1,12 @@
 """One fixed synthetic response per Python child. No tasks, DB handles or clients."""
+from contextlib import contextmanager
 from enum import Enum
 import os
 from pathlib import Path
 import signal
 import subprocess
 import sys
+from threading import local
 from time import monotonic, sleep
 
 
@@ -19,10 +21,24 @@ class FixtureCase(Enum):
 
 
 TIMEOUT_SECONDS = 1.0
+_dispatch = local()
+
+
+@contextmanager
+def inherit_guard(fd):
+    """Scope the sidecar to synchronous dispatch, including wrapped fixtures."""
+    previous = getattr(_dispatch, "guard", None)
+    _dispatch.guard = fd
+    try:
+        yield
+    finally:
+        _dispatch.guard = previous
 
 
 def _respond(case):
     # Backstop for the synthetic hang if the supervising process itself dies.
+    signal.signal(signal.SIGALRM, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
     signal.alarm(6)
     if case is FixtureCase.HANG:
         os.write(1, b"unused\n")
@@ -43,9 +59,13 @@ def _spawn(case):
     # An exec boundary, even if called from a thread with an open SQLite connection.
     if type(case) is not FixtureCase:
         raise ValueError("expected a fixed fixture case")
+    guard = getattr(_dispatch, "guard", None)
+    if guard is not None and guard < 3:
+        raise OSError("worker stdio would replace the ledger guard")
     return subprocess.Popen(
         [sys.executable, "-I", "-B", str(Path(__file__).resolve()), case.value],
         cwd="/", env={}, close_fds=True, stdin=subprocess.DEVNULL,
+        pass_fds=() if guard is None else (guard,),
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
     )
 
