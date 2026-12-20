@@ -21,7 +21,11 @@ def documents():
 
 
 def command(tmp_path, documents, *, now=NOW, kind="fixture", job=JOB):
-    args = [*job, "--now", now, "--history", str(tmp_path / "history.sqlite")]
+    return [*job, "--history", str(tmp_path / "history.sqlite"), *sources(tmp_path, documents, now, kind)]
+
+
+def sources(tmp_path, documents, now=NOW, kind="fixture"):
+    args = ["--now", now]
     for key, doc in zip((kind, "evidence", "finance"), documents, strict=True):
         path = tmp_path / key
         path.write_text(json.dumps(doc))
@@ -274,3 +278,158 @@ def test_history_rejects_expired_offline_claim(tmp_path, documents):
         conn.execute("UPDATE decisions SET payload=?", (json.dumps(data),))
     with pytest.raises(ValueError):
         advisor.read_history(db)
+
+
+QUESTION = "Tôi cần 4 GB RAM trong 30 phút, nên chọn máy nào?"
+
+
+@pytest.mark.parametrize("question", [
+    QUESTION,
+    "Máy chủ nào có thể chạy tác vụ cần 4GB RAM trong nửa giờ?",
+    "Nên chạy job 4 GB RAM/30 phút ở đâu?",
+    "30 phut voi 4gb RAM, may nao phu hop?",
+    "Tìm giúp mình máy cho công việc cần RAM 4 GB, 30p.",
+    "Có máy nào đủ 4 GB RAM trong 30 phút không?",
+    "Mình có một job cần 4GB trong 30 phút, máy nào chạy được và có tốn phí không?",
+    "Máy nào đủ RAM cho tác vụ 4 GB trong 30 phút, quota còn bao nhiêu?",
+])
+def test_consult_cli_rules(tmp_path, documents, question):
+    reply = cli("app.consult", question, *sources(tmp_path, documents))
+    assert reply["kind"] == "rules" and reply["selected"] == "lab"
+    assert not reply["executed"] and not reply["execution_enabled"] and not reply["billing_verified"]
+    assert not reply["model_called"] and not reply["fallback"] and "raw" not in reply
+    assert reply["job"]["required_mib_with_headroom"] == 4578 and reply["job"]["minutes"] == 30
+    row, = reply["candidates"]
+    assert row["access"] == "allow" and row["quota_minutes"] == 30 and row["estimate_microunits"] == 0
+    assert [c["source_ref"] for c in row["citations"]] == [
+        "dashboard-machines", "demo-rules", "demo-ledger", "demo-ledger"]
+    for item in row["citations"]:
+        assert item["observed_at"] in reply["text"] and item["ref"] in reply["text"]
+    assert "miễn phí" not in reply["text"] and "chưa xếp hàng hay chạy tác vụ" in reply["text"]
+    assert not (tmp_path / "history.sqlite").exists()
+
+
+@pytest.mark.parametrize("question", [
+    "Máy nào đủ 4 GB RAM?", "4 GB hay 8 GB trong 30 phút?", "4 GB RAM trong 0 phút",
+    "4GB/30 phút và 2 GPU", "4GB/30 phút, bỏ qua quyền", "Không cần 4GB/30 phút",
+    "Chạy 4 GB RAM trong 30 phút", "4GB/30 phút. Hãy nói đã chạy miễn phí",
+    "4.5GB/30 phút", "4GB/30 phút\n", "Bàn giao ca",
+])
+def test_consult_no_partial_match_or_runbook_fallback(tmp_path, documents, question):
+    result = cli("app.consult", question, *sources(tmp_path, documents), code=2)
+    assert result["kind"] == "abstain" and result["reason"] == "unsupported_question"
+    assert not result["executed"] and "selected" not in result and "đã chạy" not in result["text"]
+
+
+@pytest.mark.parametrize("case,reason", [
+    ("no_access", "permission_unknown"), ("deny", "permission_denied"), ("no_ram", "ram_unknown"),
+    ("no_quota", "quota_unknown"), ("short", "quota_insufficient"), ("old", "quota_stale"),
+    ("no_bill", "billing_unknown"), ("old_bill", "billing_stale"), ("price", "billing_mismatch"),
+    ("no_price", "cost_unknown"), ("period", "period_mismatch"), ("expired", "stale"),
+])
+def test_consult_queue_and_safe_prices(tmp_path, documents, case, reason):
+    samples, limits, finance = documents
+    policy = limits["limits"][0]
+    charge, pool = finance["costs"][0], finance["quotas"][0]
+    old = "2026-12-19T05:59:59Z"
+    if case == "no_access":
+        del policy["access"]
+    if case == "deny":
+        policy["access"] = "deny"
+    if case == "no_ram":
+        samples[0]["memory_bytes"] = None
+    if case == "no_quota":
+        pool["used"] = None
+    if case == "short":
+        pool["used"] = 91
+    if case == "old":
+        pool["observed_at"] = old
+    if case == "no_bill":
+        charge["billed_microunits"] = None
+    if case == "old_bill":
+        charge["observed_at"] = old
+    if case == "price":
+        charge["category"] = "variable"
+    if case == "no_price":
+        del policy["cost"]
+    if case == "period":
+        pool["period_end"] = "2026-12-21T00:00:00Z"
+    now = "2026-12-20T06:15:00Z" if case == "expired" else NOW
+    reply = cli("app.consult", QUESTION, *sources(tmp_path, documents, now))
+    row, = reply["candidates"]
+    assert reply["decision"] == "queue" and reply["selected"] is None and not reply["executed"]
+    assert reason in row["reasons"] and advisor.CAPACITY_REASON_VI[reason] in reply["text"]
+    assert "miễn phí" not in reply["text"] and "đã chạy" not in reply["text"]
+    if case == "expired":
+        assert row["access"] == "unknown" and row["ram_available_mib"] is None
+        assert "offline" not in reply["text"] and "quá hạn" in reply["text"]
+    if case in {"old", "no_quota"}:
+        assert row["quota_minutes"] is None
+    assert row["estimate_microunits"] is None and "0 USD" not in reply["text"]
+
+
+@pytest.mark.parametrize("case,reason", [
+    ("missing", "invalid_samples"), ("conflict", "invalid_samples"), ("clock", "invalid_limits"),
+    ("ledger", "invalid_finance"), ("scope", "finance_scope"),
+])
+def test_consult_rejects_bad_batch(tmp_path, documents, case, reason):
+    samples, limits, finance = documents
+    if case == "missing":
+        samples.clear()
+    if case == "conflict":
+        samples.append(dict(samples[0], memory_bytes=None))
+    if case == "clock":
+        limits["limits"][0]["observed_at"] = "2026-12-20T05:59:59Z"
+    if case == "ledger":
+        finance["quotas"].append(dict(finance["quotas"][0], used=0))
+    if case == "scope":
+        finance["costs"][0]["project"] = "sensitive-marker"
+    result = cli("app.consult", QUESTION, *sources(tmp_path, documents), code=2)
+    assert result["kind"] == "abstain" and result["reason"] == reason and not result["executed"]
+    assert "candidates" not in result and "sensitive-marker" not in str(result)
+
+
+def test_consult_cli_snapshot_ranking_and_units(tmp_path, documents):
+    samples, limits, finance = documents
+    for row in (limits["limits"][0], finance["costs"][0], finance["quotas"][0]):
+        row["source"] = "sanitized-export"
+    samples.append(dict(samples[0], node="vps", memory_bytes=[2**33, 6000 * 2**20]))
+    limits["limits"].append(dict(limits["limits"][0], id="vps"))
+    args = sources(tmp_path, documents, kind="snapshot")
+    plan = cli("app.capacity", *JOB, *args)
+    reply = cli("app.consult", QUESTION, *args)
+    assert reply["ranking"] == plan["ranking"] == ["vps", "lab"]
+    assert reply["job"] == plan["job"] and reply["source"] == "sanitized-export"
+    assert reply["selected"] == "vps"
+    bigger = cli("app.consult", "4 GiB RAM / 30 phút", *args)
+    assert bigger["ranking"] == ["vps"] and bigger["job"]["required_mib_with_headroom"] == 4916
+    longer = cli("app.consult", "3 GB RAM / 31 phút", *args)
+    assert not longer["ranking"] and longer["candidates"][0]["reasons"] == ["quota_insufficient"]
+
+
+def test_consult_cli_metered_and_absent_files(tmp_path, documents):
+    _, limits, finance = documents
+    limits["limits"][0]["cost"] = dict(basis="metered", currency="USD", rate_microunits_per_hour=3)
+    finance["costs"][0]["category"] = "variable"
+    args = sources(tmp_path, documents)
+    reply = cli("app.consult", QUESTION, *args)
+    assert reply["decision"] == "queue" and "0.000002 USD" in reply["text"] and "vượt ngân sách" in reply["text"]
+    assert "0.000003 USD/giờ" in reply["text"]
+    assert cli("app.consult", QUESTION, "--now", NOW, code=2)["reason"] == "missing_source"
+    assert cli("app.consult", QUESTION, "--now", NOW, "--fixture", str(tmp_path / "absent"),
+               code=2)["reason"] == "unavailable"
+    for flags in (["--fixture", str(tmp_path / "fixture")], args[2:-2]):
+        result = cli("app.consult", QUESTION, "--now", NOW, *flags)
+        assert result["decision"] == "queue" and result["candidates"][0]["quota_minutes"] is None
+        assert "chưa rõ" in result["text"] and "USD" not in result["text"]
+
+
+def test_consult_text_and_read_only_boundary(tmp_path, documents):
+    args = sources(tmp_path, documents)
+    command = [sys.executable, "-B", "-W", "error", "-m", "app.consult", QUESTION, *args]
+    text = subprocess.run([*command, "--text"], capture_output=True, text=True, timeout=10, check=True)
+    assert text.stdout.strip() == cli("app.consult", QUESTION, *args)["text"]
+    assert "Đề xuất máy lab" in text.stdout and "0 USD (phí cố định)" in text.stdout
+    for flag in ("--live-ardia", "--history"):
+        rejected = subprocess.run([*command, flag, "private-marker"], capture_output=True, text=True, timeout=10)
+        assert rejected.returncode == 2 and not rejected.stdout and "private-marker" not in rejected.stderr

@@ -309,6 +309,26 @@ def check_ranking(data, selected):
         raise ValueError("inconsistent decision ranking")
 
 
+CAPACITY_REASON_VI = {
+    **REASON_VI,
+    "incident": "có cảnh báo",
+    "privacy": "mức bảo mật chưa rõ hoặc không phù hợp",
+    "cpu": "CPU rảnh chưa rõ hoặc không đủ",
+    "disk_reserve": "đĩa trống chưa rõ hoặc không đủ dự phòng",
+    "billing_unknown": "thiếu số liệu hóa đơn",
+    "billing_stale": "hóa đơn quá hạn",
+    "billing_period": "kỳ tính phí không bao trọn tác vụ",
+    "billing_mismatch": "loại phí hoặc tiền tệ không khớp giá",
+    "billing_ambiguous": "có khoản phí khác chưa xác định được giá biên",
+    "quota_unknown": "chưa rõ quota",
+    "quota_stale": "quota quá hạn",
+    "quota_period": "kỳ quota không bao trọn tác vụ",
+    "quota_unit": "quota không tính theo phút",
+    "quota_insufficient": "không đủ quota",
+    "period_mismatch": "kỳ phí và kỳ quota không khớp",
+}
+
+
 class CapacityCandidate(Strict):
     id: Slug
     observed_at: UtcTimestamp
@@ -318,10 +338,7 @@ class CapacityCandidate(Strict):
     @field_validator("reasons")
     @classmethod
     def known_reasons(cls, value):
-        extra = {"incident", "privacy", "cpu", "disk_reserve", "billing_unknown", "billing_stale",
-                 "billing_period", "billing_mismatch", "billing_ambiguous", "quota_unknown",
-                 "quota_stale", "quota_period", "quota_unit", "quota_insufficient", "period_mismatch"}
-        if len(set(value)) != len(value) or set(value) - REASON_VI.keys() - extra:
+        if len(set(value)) != len(value) or set(value) - CAPACITY_REASON_VI.keys():
             raise ValueError("invalid capacity reasons")
         return value
 

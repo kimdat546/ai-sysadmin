@@ -185,3 +185,7 @@ Từ 171b36a, [handoff hiện tại](docs/sessions/2026-12-20-capacity.md). CLI 
 Từ af0559f qua 67cd6d4, bad0b9f và 42ef58e. [Handoff hiện tại và số đo](docs/sessions/2026-12-20-telemetry.md). 825 test đạt. Đã phục hồi luồng ứng dụng offline trên fixture, còn thiếu kiểm chứng máy nguồn, nhà cung cấp và hệ thống vận hành. Không phát hành.
 
 - 20/12 ICT · [SYS-013/014](docs/sessions/2026-12-20-consult-capacity.md) bỏ lượt Mac trước chờ do đĩa dưới 8192 MiB. Câu 6 vẫn thiếu, giữ nguyên điểm model.
+
+## 20/12 · SYS-014 tư vấn capacity qua CLI
+
+Từ c881541 trên feat/e480-pilot. [Handoff và kết quả](docs/sessions/2026-12-20-consult-capacity.md). app.consult dùng quy tắc capacity để trả lời câu hỏi tiếng Việt về chọn máy, chờ và chi phí trên tệp. 864 test đạt. Chưa có bằng chứng thực thi, xác minh provider hoặc điểm model mới.

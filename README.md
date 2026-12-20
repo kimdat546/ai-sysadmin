@@ -61,6 +61,19 @@ Xem status trước khi dùng dẫn chứng. Khi thiếu căn cứ, các đoạn
 
 CLI chỉ in kết quả cuối, không gọi model. `quote` là nguyên văn từ fixture kèm [id] trong text, id, tài liệu, giờ quan sát và giờ xét. `abstain` là từ chối. Khi truyền hàm phản hồi offline vào `consult`, chỉ câu khớp nguyên đoạn và đúng mã trong ngoặc vuông mới nhận nhãn `model`. Chỉ hiển thị `Review.final`. [Handoff và số liệu phát lại](docs/sessions/2026-12-20-consult.md).
 
+### Hỏi bằng tiếng Việt về máy, quyền và chi phí
+
+    .venv/bin/python -m app.consult "Tôi cần 4 GB RAM trong 30 phút, nên chọn máy nào?" \
+      --fixture fixtures/dashboard.json --evidence fixtures/capacity-limits.json \
+      --finance fixtures/capacity-finance.json --now 2026-12-20T06:00:00Z --text
+
+Với bộ mẫu này, CLI đề xuất **lab**. Máy có 4578 MiB khả dụng, vừa bằng 3815 MiB yêu cầu cộng 763 MiB dự phòng. Quyền ghi nhận cho phép dùng máy trong 60 phút. Quota còn 30 phút. Ước tính phát sinh 0 USD theo giả định phí cố định của fixture. Điện và phí cố định tính riêng. Bỏ `--finance` để xem quyết định chờ vì thiếu hóa đơn và quota. Đổi giờ xét sang `2026-12-20T06:15:00Z` để xem mẫu máy quá hạn.
+
+- Dùng một lượng RAM nguyên theo GB hoặc GiB và thời lượng nguyên theo phút hoặc “nửa giờ”. Ví dụ “Máy nào chạy được job 4GB trong nửa giờ?” hoặc “30 phút với 4 GiB RAM, máy nào phù hợp?”. Có thể gõ không dấu. Cú pháp giới hạn, cần khớp cả câu. Dùng `--cpu`, `--disk-mib`, `--privacy` cho các yêu cầu khác.
+- Dùng cùng định dạng tệp và mặc định tài nguyên như `app.capacity` bên dưới. Có thể thay `--fixture` bằng `--snapshot` cho dữ liệu đã làm sạch. Cần giờ UTC để phát lại. CLI này chỉ đọc tệp, không truy cập live hay ghi lịch sử.
+- Bỏ `--text` để lấy JSON. `kind=rules` đi kèm quyết định `recommend` hoặc `queue`, mã lý do và `citations` theo từng máy. Cả hai trả mã 0, không giao việc. Với nguồn capacity, câu ngoài cú pháp hoặc lô không hợp lệ trả `abstain` và mã 2. Không dùng trích đoạn thay bằng chứng thiếu.
+- Tư vấn capacity không gọi model. Tra hướng dẫn giữ chế độ `quote` hoặc `abstain` ở trên. [Bằng chứng và giới hạn](docs/sessions/2026-12-20-consult-capacity.md).
+
 ### Kiểm tra 4 GB trong 30 phút và xem lịch sử
 
 Chạy tại gốc dự án với Python trong virtualenv. Tạo thư mục .local nếu cần.

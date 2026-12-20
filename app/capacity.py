@@ -16,6 +16,10 @@ from app.placement import RUNBOOK, Node, Request, finalize, schedule
 from app.registry import Count, MAX_BYTES, Slug, UtcTimestamp, now_utc
 
 
+class EvidenceError(ValueError):
+    """A public failure category, without paths or contents of input files."""
+
+
 class LiveNode(Node):
     # The generic placement file parser must not accept a "live" claim.
     source: Literal["live"]
@@ -89,7 +93,7 @@ def _finance(row, limits, charges, pools, now, minutes):
             row[name] = None
             continue
         if (item.source_ref, item.provider, item.project) != (limits.finance_ref, limits.provider, limits.project):
-            raise ValueError("inconsistent scope")
+            raise EvidenceError("finance_scope")
         info = view(item, now)
         row[name] = info
         if info["freshness"] != "fresh":
@@ -153,9 +157,18 @@ def plan(args, job):
             raw = stream.read(dashboard.LIMIT + 1)
         source = "fixture" if args.fixture else "sanitized-export"
     now = now_utc() if args.now is None else TypeAdapter(UtcTimestamp).validate_python(args.now)
-    samples = dashboard.devices(raw, now, local=not live)
-    limits = _limits(args.evidence, samples, source)
-    costs, quotas = financial_rows(_file(args.finance, Finance), now, source) if args.finance else ({}, {})
+    try:
+        samples = dashboard.devices(raw, now, local=not live)
+    except ValueError as exc:
+        raise EvidenceError("invalid_samples") from exc
+    try:
+        limits = _limits(args.evidence, samples, source)
+    except ValueError as exc:
+        raise EvidenceError("invalid_limits") from exc
+    try:
+        costs, quotas = financial_rows(_file(args.finance, Finance), now, source) if args.finance else ({}, {})
+    except ValueError as exc:
+        raise EvidenceError("invalid_finance") from exc
     charges = {item.charge_ref: item for item in costs.values()}
     pools = {item.pool_ref: item for item in quotas.values()}
     nodes = tuple(_node(s, limits.get(s.node), source, now, i)
@@ -191,32 +204,43 @@ def receipt(result):
     return record
 
 
+def add_sources(parser, *, offline_only=False):
+    inputs = parser.add_mutually_exclusive_group(required=not offline_only)
+    if offline_only:
+        parser.set_defaults(live_ardia=None)
+    else:
+        inputs.add_argument("--live-ardia", metavar="TAB", help="Tab Dashboard đã đăng nhập, chỉ GET Machines")
+    inputs.add_argument("--fixture", type=Path, help="Mảng mẫu Dashboard giả lập")
+    inputs.add_argument("--snapshot", type=Path, help="Mảng mẫu Dashboard đã làm sạch")
+    parser.add_argument("--evidence", type=Path, help="Quyền, giới hạn và giá theo mẫu máy")
+    parser.add_argument("--finance", type=Path, help="Hóa đơn và quota theo kỳ")
+    parser.add_argument("--now", required=offline_only, help="Phát lại tệp tại mốc UTC")
+    parser.add_argument("--cpu", type=int, default=1)
+    parser.add_argument("--disk-mib", type=int, default=512)
+    parser.add_argument("--privacy", choices=["private", "public"], default="private")
+
+
+def assess(args, details, minutes):
+    job = advisor.Job(ram_mib=-(-details["ram_bytes"] // advisor.BYTES_PER_MIB),
+                      minutes=minutes, max_age_seconds=int(TELEMETRY_TTL.total_seconds()))
+    if not 1 <= args.cpu <= 1024 or not 1 <= args.disk_mib < 2**31:
+        raise ValueError("invalid resource requirements")
+    result = plan(args, job)
+    result["job"].update(details)
+    return result
+
+
 def main(argv=None):
     parser = advisor.AdvisorParser(allow_abbrev=False, description="Kiểm tra capacity, chỉ đề xuất hoặc chờ")
-    inputs = parser.add_mutually_exclusive_group(required=True)
-    inputs.add_argument("--live-ardia", metavar="TAB", help="Tab Dashboard đã đăng nhập, chỉ GET Machines")
-    inputs.add_argument("--fixture", type=Path)
-    inputs.add_argument("--snapshot", type=Path, help="Mảng mẫu Dashboard đã làm sạch")
-    parser.add_argument("--evidence", type=Path)
-    parser.add_argument("--finance", type=Path)
-    parser.add_argument("--now", help="Phát lại tệp tại mốc UTC")
+    add_sources(parser)
     ram = parser.add_mutually_exclusive_group(required=True)
     ram.add_argument("--ram-decimal-gb", type=int)
     ram.add_argument("--ram-gib", type=int)
     parser.add_argument("--minutes", type=int, required=True)
-    parser.add_argument("--cpu", type=int, default=1)
-    parser.add_argument("--disk-mib", type=int, default=512)
-    parser.add_argument("--privacy", choices=["private", "public"], default="private")
     parser.add_argument("--history", type=Path)
     args = parser.parse_args(argv)
     try:
-        details = advisor.ram_input(args)
-        job = advisor.Job(ram_mib=-(-details["ram_bytes"] // advisor.BYTES_PER_MIB),
-                          minutes=args.minutes, max_age_seconds=int(TELEMETRY_TTL.total_seconds()))
-        if not 1 <= args.cpu <= 1024 or not 1 <= args.disk_mib < 2**31:
-            raise ValueError("invalid resource requirements")
-        result = plan(args, job)
-        result["job"].update(details)
+        result = assess(args, advisor.ram_input(args), args.minutes)
         if args.history:
             advisor.record_decision(args.history, receipt(result))
         print(json.dumps(result, ensure_ascii=False))

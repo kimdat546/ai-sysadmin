@@ -21,8 +21,9 @@ FIXTURES = ("resources", "context", "placement", "dashboard", "monitor", "capaci
             "capacity-finance", "machines", "runbooks.vi")
 DATABASES = ("registry.sqlite", "decisions.sqlite", "drill.sqlite")
 JOB = ("--ram-decimal-gb", "4", "--minutes", "30")
-CAPACITY = ("--fixture", "fixtures/dashboard.json", "--evidence", "fixtures/capacity-limits.json",
-            "--finance", "fixtures/capacity-finance.json", *JOB)
+SOURCES = ("--fixture", "fixtures/dashboard.json", "--evidence", "fixtures/capacity-limits.json",
+           "--finance", "fixtures/capacity-finance.json")
+CAPACITY = (*SOURCES, *JOB)
 NOW = "2026-12-20T06:00:00Z"
 HISTORY = ("--history", "decisions.sqlite")
 
@@ -79,7 +80,9 @@ def inspect_cli(root):
     assert "4096/8192 MiB" in monitor and "còn lại 30" in monitor
     quote = cli(root, "consult", "Bàn giao ca", "--now", NOW)
     assert quote["id"] == "hd-01"
-    return report, history, fresh, expired, monitor, quote
+    advice = cli(root, "consult", "4 GB RAM trong 30 phút, chạy ở đâu?", *SOURCES, "--now", NOW)
+    assert advice["kind"] == "rules" and advice["selected"] == fresh["selected"]
+    return report, history, fresh, expired, monitor, quote, advice
 
 
 async def inspect_api(root, asgi_client):

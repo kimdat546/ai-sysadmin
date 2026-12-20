@@ -1,9 +1,10 @@
-"""Read-only public fixture advice. Only Final is intended for display."""
+"""Read-only runbook lookup and offline capacity advice. Never display raw responses."""
 import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
+from app import capacity, capacity_advice
 from app.retrieval import Parser, retrieve
 
 
@@ -65,13 +66,48 @@ def consult(question: str, now: str, respond: Callable[[str], str] | None = None
                   respond is not None, raw)
 
 
+def _reply(args):
+    request = capacity_advice.parse_request(args.question)
+    source = args.fixture or args.snapshot
+    if not request and not (source or args.evidence or args.finance):
+        return asdict(consult(args.question, args.now).final), 0
+    if not request:
+        reason = "unsupported_question"
+        hint = "Cần một yêu cầu RAM và thời lượng rõ ràng, ví dụ “Máy nào đủ 4 GB RAM trong 30 phút?”"
+    elif not source:
+        reason = "missing_source"
+        hint = "Cần mẫu máy từ --fixture hoặc --snapshot."
+    else:
+        try:
+            result = capacity.assess(args, *request)
+        except capacity.EvidenceError as exc:
+            reason = str(exc)
+            hint = {
+                "invalid_samples": "Kiểm tra mẫu máy bị thiếu, trùng, sai định dạng hoặc ở tương lai.",
+                "invalid_limits": "Kiểm tra chứng cứ quyền và giá, nguồn, mã máy và thời điểm lấy mẫu.",
+                "invalid_finance": "Kiểm tra nguồn, thời điểm, dữ liệu phí và quota thiếu hoặc mâu thuẫn.",
+                "finance_scope": "Nguồn, nhà cung cấp hoặc dự án không khớp chứng cứ tài chính.",
+            }[reason]
+        except OSError:
+            reason, hint = "unavailable", "Không đọc được tệp chứng cứ."
+        except (ValueError, OverflowError):
+            reason, hint = "invalid_request", "Kiểm tra giờ UTC và giới hạn tài nguyên."
+        else:
+            return capacity_advice.answer(result), 0
+    return dict(kind="abstain", text=f"Thiếu căn cứ. {hint} Không chạy tác vụ.",
+                reason=reason, executed=False, model_called=False, fallback=False), 2
+
+
 def main(argv=None):
-    parser = Parser(allow_abbrev=False)
-    parser.add_argument("question")
-    parser.add_argument("--now", required=True)
+    parser = Parser(allow_abbrev=False, description="Tra hướng dẫn hoặc mô phỏng chọn máy từ tệp")
+    parser.add_argument("question", help="Ví dụ “Máy nào đủ 4 GB RAM trong 30 phút?”")
+    capacity.add_sources(parser, offline_only=True)
+    parser.add_argument("--text", action="store_true", help="Chỉ in câu trả lời tiếng Việt")
     args = parser.parse_args(argv)
-    print(json.dumps(asdict(consult(args.question, args.now).final), ensure_ascii=False))
+    reply, code = _reply(args)
+    print(reply["text"] if args.text else json.dumps(reply, ensure_ascii=False))
+    return code
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
