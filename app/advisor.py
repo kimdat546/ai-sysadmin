@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.json_input import strict_json
-from app.registry import Slug, now_utc, MAX_BYTES
+from app.registry import Slug, UtcTimestamp, now_utc, MAX_BYTES
 
 BYTES_PER_MIB = 2**20
 RAM_UNIT_NOTE = "--ram-gb nhận GiB (1 GiB = 1024 MiB)"
@@ -307,6 +307,50 @@ def check_ranking(data, selected):
         raise ValueError("inconsistent decision ranking")
 
 
+class CapacityCandidate(Strict):
+    id: Slug
+    observed_at: UtcTimestamp
+    eligible: bool
+    reasons: list[Annotated[str, Field(pattern=r"^[a-z_]{1,48}$")]] = Field(max_length=40)
+
+    @field_validator("reasons")
+    @classmethod
+    def known_reasons(cls, value):
+        extra = {"incident", "privacy", "cpu", "disk_reserve", "billing_unknown", "billing_stale",
+                 "billing_period", "billing_mismatch", "billing_ambiguous", "quota_unknown",
+                 "quota_stale", "quota_period", "quota_unit", "quota_insufficient", "period_mismatch"}
+        if len(set(value)) != len(value) or set(value) - REASON_VI.keys() - extra:
+            raise ValueError("invalid capacity reasons")
+        return value
+
+
+class CapacityReceipt(Strict):
+    source: Literal["live", "sanitized-export", "fixture"]
+    clock: Literal["system", "replay"]
+    cpu: int = Field(gt=0, le=1024)
+    disk_mib: int = Field(gt=0, le=2**31 - 1)
+    privacy: Literal["public", "private"]
+    candidates: list[CapacityCandidate] = Field(min_length=1, max_length=3)
+
+
+def capacity_summary(data, job, as_of):
+    receipt = CapacityReceipt.model_validate({k: data[k] for k in CapacityReceipt.model_fields if k in data})
+    for index, candidate in enumerate(receipt.candidates, 1):
+        age = as_of - candidate.observed_at
+        if age < timedelta(0) or (age >= timedelta(seconds=900)) != ("stale" in candidate.reasons):
+            raise ValueError("inconsistent sample time")
+        if receipt.source == "live" and (
+                candidate.id != f"node-{index}" or not {"permission_unknown", "cost_unknown",
+                                                      "quota_unknown", "billing_unknown"} <= set(candidate.reasons)):
+            raise ValueError("inconsistent live evidence")
+    if ((receipt.source == "live" and (receipt.clock != "system" or data["selected"] is not None))
+            or job["max_cost_microunits"] != 0 or job["max_cost_currency"] != "USD"
+            or job["max_age_seconds"] != 900 or job["headroom_percent"] != HEADROOM_PERCENT
+            or job.get("ram_flag") not in ("--ram-decimal-gb", "--ram-gib")):
+        raise ValueError("invalid capacity receipt")
+    return receipt.model_dump(mode="json")
+
+
 def read_history(db: Path):
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         conn.execute("BEGIN")
@@ -317,16 +361,23 @@ def read_history(db: Path):
                 "SELECT id, as_of, decision, selected, payload FROM decisions ORDER BY id"):
             # Only stored estimates can reach 22 digits at the maximum rate and duration.
             data = json.loads(strict_json(payload, max_bytes=MAX_BYTES, integer_digits=22))
+            capacity = isinstance(data, dict) and data.get("kind") == "capacity-v1"
+            if isinstance(data, dict) and not capacity and ("kind" in data or "clock" in data):
+                raise ValueError("unknown history format")
+            empty = "queue" if capacity else "no_candidate"
             if (not isinstance(data, dict) or data.get("mode") != "simulation"
                     or data.get("executed") is not False or i <= 0
                     or not isinstance(a, str) or datetime.fromisoformat(a).utcoffset() != timedelta(0)
                     or datetime.fromisoformat(a).isoformat() != a
-                    or d not in ("recommend", "no_candidate") or (selected is None) != (d == "no_candidate")
+                    or d not in ("recommend", empty) or (selected is None) != (d == empty)
                     or any(k not in data or data[k] != v for k, v in (("as_of", a), ("decision", d), ("selected", selected)))):
                 raise ValueError("invalid decision")
             check_ranking(data, selected)
-            rows.append({"id": i, "as_of": a, "decision": d, "selected": selected,
-                         "job": history_job(data.get("job"))})
+            job = history_job(data.get("job"))
+            row = {"id": i, "as_of": a, "decision": d, "selected": selected, "job": job}
+            if capacity:
+                row.update(capacity_summary(data, job, datetime.fromisoformat(a)))
+            rows.append(row)
         return rows
 
 

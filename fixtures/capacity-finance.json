@@ -1,0 +1,19 @@
+{
+  "providers": ["demo-provider"],
+  "costs": [{
+    "id": "compute", "source": "fixture", "source_ref": "demo-ledger",
+    "observed_at": "2026-12-20T05:50:00Z",
+    "provider": "demo-provider", "project": "demo",
+    "period_start": "2026-12-01T00:00:00Z", "period_end": "2027-01-01T00:00:00Z",
+    "kind": "detail", "charge_ref": "demo-compute", "currency": "USD", "category": "fixed",
+    "billed_microunits": 5000000, "accrued_microunits": null, "estimated_microunits": null,
+    "credit_scope": null, "credit_microunits": null, "credit_expires_at": null
+  }],
+  "quotas": [{
+    "id": "time", "source": "fixture", "source_ref": "demo-ledger",
+    "observed_at": "2026-12-20T05:50:00Z",
+    "provider": "demo-provider", "project": "demo",
+    "period_start": "2026-12-01T00:00:00Z", "period_end": "2027-01-01T00:00:00Z",
+    "pool_ref": "demo-minutes", "unit": "minutes", "included": 120, "used": 90
+  }]
+}

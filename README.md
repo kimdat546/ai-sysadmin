@@ -58,3 +58,22 @@ Xem status trước khi dùng dẫn chứng. Khi thiếu căn cứ, các đoạn
     python -m evaluations.replay
 
 CLI chỉ in kết quả cuối, không gọi model. `quote` là nguyên văn từ fixture kèm [id] trong text, id, tài liệu, giờ quan sát và giờ xét. `abstain` là từ chối. Khi truyền hàm phản hồi offline vào `consult`, chỉ câu khớp nguyên đoạn và đúng mã trong ngoặc vuông mới nhận nhãn `model`. Chỉ hiển thị `Review.final`. [Handoff và số liệu phát lại](docs/sessions/2026-12-20-consult.md).
+
+### Kiểm tra 4 GB trong 30 phút và xem lịch sử
+
+Chạy tại gốc dự án với Python trong virtualenv. Tạo thư mục .local nếu cần.
+
+    mkdir -p .local
+    python -m app.capacity --fixture fixtures/dashboard.json \
+      --evidence fixtures/capacity-limits.json --finance fixtures/capacity-finance.json \
+      --ram-decimal-gb 4 --minutes 30 --now 2026-12-20T06:00:00Z \
+      --history .local/decisions.sqlite
+    python -m app.advisor --show-history --history .local/decisions.sqlite --json
+
+Fixture chọn lab, vừa đủ 4578 MiB sau dự phòng và 30 phút quota. Bỏ --finance để thấy queue. CLI yêu cầu chọn --ram-decimal-gb hoặc --ram-gib. Mặc định 1 CPU, 512 MiB đĩa cộng 1024 MiB dự phòng, dữ liệu private và trần phát sinh USD 0. Có thể chỉ định --cpu, --disk-mib, --privacy. Tất cả quyết định đều là dry-run, không đặt chỗ hoặc gửi job.
+
+- Dùng --snapshot thay --fixture để đọc mảng mẫu Dashboard đã làm sạch. Cất tệp riêng trong .local. Chỉ dùng slug công khai. Đặt source của các dòng đi kèm thành sanitized-export. Nhãn nguồn tệp do người nhập khai báo. Có thể bỏ --now để dùng giờ hệ thống. Có --now thì clock=replay.
+- Với quyền đọc hiện có và tab Dashboard đã đăng nhập trong Ardia, lấy mã tab từ danh sách tab của trình duyệt rồi dùng `python -m app.capacity --live-ardia "$TAB" --ram-decimal-gb 4 --minutes 30`. TAB có dạng t kèm số. Chỉ GET Machines, từ chối --now, --finance và --evidence. Kết quả dùng bí danh theo thứ tự trong lần đọc. Hiện nguồn này luôn thiếu bằng chứng để chọn máy. Dữ liệu in tại máy có thể nhạy cảm.
+- Mã 0 đi kèm recommend hoặc queue. Lỗi truy cập, dữ liệu xung đột, sai hợp đồng hay lỗi DB trả mã 2. Không dùng lại mẫu cũ. --history tùy chọn lưu yêu cầu, nguồn, thời điểm, kết quả và lý do vào DB cục bộ, không lưu payload Dashboard hoặc chi tiết tài chính. DB tồn tại tới khi chủ quản lý theo chính sách lưu giữ. Chỉ dùng DB riêng tin cậy, chưa chống sửa.
+
+Xem [hợp đồng, giới hạn và bằng chứng](docs/sessions/2026-12-20-capacity.md) và [tình trạng MCP](docs/SYS-023.md).

@@ -137,6 +137,16 @@ def finances(rows, now):
             yield detail
 
 
+def financial_rows(batch, current, source):
+    if len(set(batch.providers)) != len(batch.providers):
+        raise ValueError("duplicate provider")
+    costs = latest(batch.costs, current, source=source)
+    quotas = latest(batch.quotas, current, source=source)
+    context = Context(costs=tuple(costs.values()), quotas=tuple(quotas.values()))
+    validate_references(context, [{"type": "provider", "id": p} for p in batch.providers])
+    return costs, quotas
+
+
 def report(path: Path, *, now, manual=False):
     current = TypeAdapter(UtcTimestamp).validate_python(now)
     with path.open("rb") as stream:
@@ -147,10 +157,7 @@ def report(path: Path, *, now, manual=False):
     if len(set(ids)) != len(ids):
         raise ValueError("duplicate resource")
     source = "sanitized-export" if manual else "fixture"
-    costs = latest(batch.costs, current, source=source)
-    quotas = latest(batch.quotas, current, source=source)
-    context = Context(costs=tuple(costs.values()), quotas=tuple(quotas.values()))
-    validate_references(context, [{"type": "provider", "id": p} for p in batch.providers])
+    costs, quotas = financial_rows(batch, current, source)
     signals = latest(() if manual else batch.signals, current)
     if signals.keys() - set(hosts):
         raise ValueError("unknown host")

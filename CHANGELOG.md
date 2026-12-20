@@ -173,3 +173,4 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 · [Chốt thử nghiệm](docs/sessions/2026-12-20-offline.md) cố định giá và trần lượt fixture SYS-017. 729 pytest đạt, V1.0 chưa nghiệm thu.
 
 - 20/12/2026 · [SYS-023/011](docs/sessions/2026-12-20-capacity.md) đọc thành công Dashboard Machines, 24 test adapter đạt. MCP capacity và billing chưa có.
+- 20/12/2026 · [Luồng capacity](docs/sessions/2026-12-20-capacity.md) nối Dashboard, monitor, placement và lịch sử SQLite. 4 GB trong 30 phút cho queue trên live và recommend trên fixture. 797 test đạt, đã thử phục hồi lịch sử.

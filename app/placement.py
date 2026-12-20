@@ -19,6 +19,7 @@ RUNBOOK = {
     "disk": ("warning", "Kiểm tra dung lượng trống và tốc độ tăng log."),
     "memory": ("warning", "Kiểm tra RAM dự phòng và swap."),
     "incomplete": ("unknown", "Bổ sung trạng thái và số đo còn thiếu."),
+    "pressure": ("warning", "Kiểm tra áp lực bộ nhớ, nhiệt độ và giới hạn CPU."),
 }
 
 
@@ -43,12 +44,12 @@ class Request(Strict):
         return self
 
 
-def triage(node, now):
+def triage(node, now, *, dashboard=False):
     age = now - node.observed_at
     codes = []
     if age.total_seconds() < 0:
         codes.append("future")
-    elif age > TTL:
+    elif age > TTL or (dashboard and age == TTL):
         codes.append("stale")
     else:
         if node.status == "offline":
@@ -66,12 +67,15 @@ def triage(node, now):
     return [dict(code=c, severity=RUNBOOK[c][0], check=RUNBOOK[c][1]) for c in codes]
 
 
-def schedule(request: Request, now):
+def schedule(request: Request, now, *, dashboard=False):
     now = TypeAdapter(UtcTimestamp).validate_python(now)
     result = recommend(request.nodes, request.job, now)
-    allowed = set()
     for node, row in zip(request.nodes, result["candidates"], strict=True):
-        row["incidents"] = triage(node, now)
+        row["incidents"] = triage(node, now, dashboard=dashboard)
+        if dashboard and now - node.observed_at >= TTL:
+            row["freshness"] = "stale"
+            if "stale" not in row["reasons"]:
+                row["reasons"].append("stale")
         row["evidence"] = node.model_dump(mode="json", exclude={"cost"})
         reasons = row["reasons"]
         if row["incidents"]:
@@ -82,11 +86,18 @@ def schedule(request: Request, now):
             reasons.append("cpu")
         if node.disk_free_mib is None or node.disk_free_mib < request.disk_mib + 1024:
             reasons.append("disk_reserve")
-        row["eligible"] = not reasons
-        if not reasons:
-            allowed.add(node.id)
-    ranking = [name for name in result["ranking"] if name in allowed]
     result["job"].update(request.model_dump(exclude={"nodes", "job"}))
+    return finalize(result)
+
+
+def finalize(result):
+    """Additional gates can only remove candidates from the advisor ranking."""
+    allowed = set()
+    for row in result["candidates"]:
+        row["eligible"] = not row["reasons"]
+        if row["eligible"]:
+            allowed.add(row["id"])
+    ranking = [name for name in result["ranking"] if name in allowed]
     result.update(ranking=ranking, selected=ranking[0] if ranking else None,
                   decision="recommend" if ranking else "queue")
     return result
