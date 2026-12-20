@@ -11,7 +11,7 @@ from pydantic import Field, TypeAdapter
 from app import advisor, dashboard
 from app.contracts import Observation, TELEMETRY_TTL, view
 from app.json_input import strict_json
-from app.monitor import Finance, financial_rows
+from app.monitor import Finance, financial_rows, quota_remaining
 from app.placement import RUNBOOK, Node, Request, finalize, schedule
 from app.registry import Count, MAX_BYTES, Slug, UtcTimestamp, now_utc
 
@@ -114,10 +114,10 @@ def _finance(row, limits, charges, pools, now, minutes):
             reasons.append("quota_unit")
         elif pool.used is None or pool.included is None:
             reasons.append("quota_unknown")
-        elif not any(r.startswith("quota_") for r in reasons):
-            remaining = pool.included - pool.used
+        elif "quota_period" not in reasons:
+            remaining = quota_remaining(pool, row["quota"])
             row["quota"]["remaining"] = remaining
-            if remaining < minutes:
+            if remaining is not None and remaining < minutes:
                 reasons.append("quota_insufficient")
     if charge and pool and (charge.period_start, charge.period_end) != (pool.period_start, pool.period_end):
         reasons.append("period_mismatch")

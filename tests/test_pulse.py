@@ -30,3 +30,27 @@ def test_retention():
     assert history.recent(now + timedelta(days=1)) == ()
     with pytest.raises(ValueError):
         history.recent(now)
+
+
+def test_rejected_clock_and_series_cannot_replace_history():
+    h = History()
+    first = parse_memory(META, RAW)
+    tick = timedelta(microseconds=1)
+    second = first.model_copy(update={"observed_at": NOW + tick})
+    h.append(first, NOW)
+    with pytest.raises(ValueError):
+        h.append(second, NOW)
+    h.append(second, NOW + tick)
+    h.append(first, NOW + tick)
+    with pytest.raises(ValueError):
+        h.append(first.model_copy(update={"available_mib": 0}), NOW + tick)
+    with pytest.raises(ValueError):
+        h.recent(NOW)
+    assert h.recent(NOW + timedelta(days=1) - tick) == (first, second)
+    assert h.recent(NOW + timedelta(days=1)) == (second,)
+    with pytest.raises(ValueError):
+        h.append(first, NOW + timedelta(days=1))
+    later = NOW + timedelta(days=2)
+    assert not h.recent(later)
+    with pytest.raises(ValueError):
+        h.append(first.model_copy(update={"source_ref": "other", "observed_at": later}), later)

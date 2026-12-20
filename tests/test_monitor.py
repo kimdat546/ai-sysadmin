@@ -160,7 +160,7 @@ def test_quota_not_current(data, render):
 
 def test_manual_finance(tmp_path, data):
     path = tmp_path / "snapshot.json"
-    del data["hosts"], data["signals"]
+    del data["hosts"], data["signals"], data["memory"]
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError):
         report(path, now=NOW, manual=True)
@@ -184,3 +184,49 @@ def test_signal_expires_at_900_seconds(data, render, event, label):
     assert f"demo-a — {label}" in render(data, "2026-12-19T06:14:59.999999Z")
     for stamp in ("06:15:00", "06:15:00.000001"):
         assert "demo-a — quá hạn, kết nối chưa biết" in render(data, f"2026-12-19T{stamp}Z")
+
+
+def test_memory_does_not_supply_heartbeat(data, render):
+    item = data["memory"][0]
+    earlier = dict(item, meta=dict(item["meta"], observed_at="2026-12-19T05:58:00Z"),
+                   meminfo=item["meminfo"].replace("4194304", "0"))
+    data["memory"] += [earlier, item, earlier]
+    text = render(data)
+    assert "demo-d — chưa biết (không có mẫu)" in text
+    assert "demo-d — RAM khả dụng 4096/8192 MiB (2 mẫu" in text
+    assert "RAM quá hạn, khả dụng chưa biết" in render(data, "2026-12-19T06:14:00Z")
+    assert "demo-d — RAM chưa biết" in render(data, "2026-12-20T05:59:00Z")
+    data["memory"].append(dict(earlier, meminfo=item["meminfo"]))
+    with pytest.raises(ValueError):
+        render(data, "2026-12-20T05:59:00Z")
+
+
+@pytest.mark.parametrize("change", [{"id": "ghost"}, {"source": "sanitized-export"},
+                                    {"observed_at": "2026-12-19T06:00:00.000001Z"}])
+def test_memory_binding(data, render, change):
+    data["memory"][0]["meta"].update(change)
+    with pytest.raises(ValueError):
+        render(data)
+
+
+def test_snapshot_cli(data, tmp_path, capsys):
+    path = tmp_path / "batch.json"
+    path.write_text(json.dumps(data).replace('"fixture"', '"sanitized-export"'))
+    main([str(path), "--snapshot", "--now", NOW])
+    text = capsys.readouterr().out
+    assert "chưa xác minh billing" in text and "sanitized-export/demo-memory" in text
+    assert "demo-c — mất kết nối (chưa xác minh)" in text and "còn lại 30" in text
+
+
+def test_reset_requires_distinct_series(data, render):
+    old = data["quotas"][0]
+    old["period_end"] = NOW
+    new = dict(old, period_start=NOW, period_end="2027-01-01T00:00:00Z", used=0)
+    data["quotas"].insert(0, new)
+    for field in ("id", "pool_ref"):
+        with pytest.raises(ValueError):
+            render(data)
+        new[field] = "new"
+    text = render(data)
+    assert "đã dùng 0, hạn mức 100, còn lại 100" in text
+    assert "đã dùng 70, hạn mức 100, còn lại chưa biết" in text

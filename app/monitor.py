@@ -8,6 +8,7 @@ from pydantic import Field, TypeAdapter
 
 from app.contracts import Context, Cost, Observation, Quota, Strict, TELEMETRY_TTL, validate_references, view
 from app.json_input import strict_json
+from app.pulse import MemoryInput, replay
 from app.registry import MAX_BYTES, Slug, UtcTimestamp
 
 UNKNOWN = "chưa biết"
@@ -39,6 +40,7 @@ class Finance(Strict):
 class Batch(Finance):
     hosts: tuple[Slug, ...] = Field(min_length=1, max_length=1000)
     signals: tuple[Signal, ...] = Field(max_length=1000)
+    memory: tuple[MemoryInput, ...] = Field(default=(), max_length=1000)
 
 
 def bucket(row):
@@ -88,10 +90,30 @@ def heartbeat(host, row, now):
     if now - row.observed_at >= TELEMETRY_TTL:
         status = "quá hạn, kết nối chưa biết"
     elif row.event == "disconnected":
-        status = "mất kết nối (sự kiện mô phỏng)"
+        status = "mất kết nối (sự kiện mô phỏng)" if row.source == "fixture" else "mất kết nối (chưa xác minh)"
     else:
         status = "còn mới"
     return f"{host} — {status} ({row.event}, {origin(row)})"
+
+
+def memory_lines(batch, source, now):
+    retained = replay(batch.memory, set(batch.hosts), source, now)
+    for host in batch.hosts:
+        rows = retained.get(host)
+        if not rows:
+            yield f"{host} — RAM {UNKNOWN} (không có mẫu trong thời gian lưu)"
+            continue
+        row = rows[-1]
+        value = ("quá hạn, khả dụng chưa biết" if now - row.observed_at >= TELEMETRY_TTL
+                 else f"khả dụng {row.available_mib}/{row.total_mib} MiB")
+        yield f"{host} — RAM {value} ({len(rows)} mẫu, {origin(row)})"
+
+
+def quota_remaining(pool, info):
+    if (info["freshness"] == "fresh" and info["period_status"] == "active"
+            and pool.used is not None and pool.included is not None):
+        return pool.included - pool.used
+    return None
 
 
 def total(rows, field):
@@ -119,10 +141,9 @@ def finances(rows, now):
                    f"ước tính {total(group, 'estimated_microunits')}")
         else:
             used, limit = total(group, "used"), total(group, "included")
-            current = info["freshness"] == "fresh" and info["period_status"] == "active"
-            remaining = limit - used if current and UNKNOWN not in (used, limit) else UNKNOWN
+            remaining = quota_remaining(row, info)
             yield f"  Quỹ {row.pool_ref}"
-            yield f"  {row.unit} đã dùng {used}, hạn mức {limit}, còn lại {remaining}"
+            yield f"  {row.unit} đã dùng {used}, hạn mức {limit}, còn lại {remaining if remaining is not None else UNKNOWN}"
         for item in group:
             detail = f"  {item.id} · {origin(item)}"
             if isinstance(item, Charge):
@@ -140,12 +161,20 @@ def financial_rows(batch, current, source):
         raise ValueError("duplicate provider")
     costs = latest(batch.costs, current, source=source)
     quotas = latest(batch.quotas, current, source=source)
+    # A reset needs a new period and identity. Never silently restore capacity
+    # from a falling cumulative counter, even across null or late deliveries.
+    used = {}
+    for pool in sorted(batch.quotas, key=lambda item: item.observed_at):
+        if pool.used is not None:
+            if pool.id in used and pool.used < used[pool.id]:
+                raise ValueError("ambiguous quota reset")
+            used[pool.id] = pool.used
     context = Context(costs=tuple(costs.values()), quotas=tuple(quotas.values()))
     validate_references(context, [{"type": "provider", "id": p} for p in batch.providers])
     return costs, quotas
 
 
-def report(path: Path, *, now, manual=False):
+def report(path: Path, *, now, manual=False, snapshot=False):
     current = TypeAdapter(UtcTimestamp).validate_python(now)
     with path.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
@@ -154,16 +183,20 @@ def report(path: Path, *, now, manual=False):
     ids = hosts + batch.providers
     if len(set(ids)) != len(ids):
         raise ValueError("duplicate resource")
-    source = "sanitized-export" if manual else "fixture"
+    source = "sanitized-export" if manual or snapshot else "fixture"
     costs, quotas = financial_rows(batch, current, source)
-    signals = latest(() if manual else batch.signals, current)
+    signals = latest(() if manual else batch.signals, current, source=source)
     if signals.keys() - set(hosts):
         raise ValueError("unknown host")
-    lines = [f"Mô phỏng chỉ đọc · {current.isoformat()} · không cấp quyền",
-             "Heartbeat (15 phút)"]
-    lines.extend(heartbeat(host, signals.get(host), current) for host in hosts)
-    if manual:
+    if manual or snapshot:
         lines = [f"Bản ghi thủ công · {current.isoformat()} · chưa xác minh billing · không cấp quyền"]
+    else:
+        lines = [f"Mô phỏng chỉ đọc · {current.isoformat()} · không cấp quyền"]
+    if not manual:
+        lines.append("Heartbeat (15 phút)")
+        lines.extend(heartbeat(host, signals.get(host), current) for host in hosts)
+        if batch.memory:
+            lines.extend(memory_lines(batch, source, current))
     for label, rows in (("Chi phí", costs), ("Hạn mức", quotas)):
         lines.append(label)
         lines.extend(finances(rows, current) if rows else [UNKNOWN])
@@ -181,11 +214,13 @@ class Parser(argparse.ArgumentParser):
 def main(argv=None):
     parser = Parser(allow_abbrev=False, description="Báo cáo mô phỏng chỉ đọc")
     parser.add_argument("fixture", type=Path)
-    parser.add_argument("--manual-finance", action="store_true")
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--manual-finance", action="store_true")
+    inputs.add_argument("--snapshot", action="store_true", help="Lô máy và tài chính đã làm sạch")
     parser.add_argument("--now", required=True, help="Thời điểm UTC")
     args = parser.parse_args(argv)
     try:
-        result = report(args.fixture, now=args.now, manual=args.manual_finance)
+        result = report(args.fixture, now=args.now, manual=args.manual_finance, snapshot=args.snapshot)
     except (OSError, ValueError):
         parser.error("invalid input")
     print(result)

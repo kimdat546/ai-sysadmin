@@ -8,6 +8,12 @@
   "providers": [
     "demo-provider"
   ],
+  "memory": [
+    {
+      "meta": {"id": "demo-d", "source": "fixture", "source_ref": "demo-memory", "observed_at": "2026-12-19T05:59:00Z"},
+      "meminfo": "MemTotal: 8388608 kB\nMemAvailable: 4194304 kB\n"
+    }
+  ],
   "signals": [
     {
       "id": "demo-a",

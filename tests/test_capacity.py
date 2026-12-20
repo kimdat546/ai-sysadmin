@@ -221,3 +221,44 @@ def test_history_coexists_with_advisor(tmp_path, documents):
     assert capacity.main(args) == 0
     old, new = advisor.read_history(db)
     assert "source" not in old and new["source"] == "fixture"
+
+
+def test_rollover_and_late_quota_cli(tmp_path, documents):
+    _, limits, finance = documents
+    binding = limits["limits"][0]
+    for key, ref in [("costs", "charge_ref"), ("quotas", "pool_ref")]:
+        old = finance[key][0]
+        new = dict(old, observed_at=NOW, period_start=NOW, id="next-" + old["id"])
+        new[ref] = "next-" + old[ref]
+        old["period_end"] = NOW
+        finance[key].insert(0, new)
+    new_pool, old_pool = finance["quotas"]
+    new_pool["used"] = 0
+    old_pool["used"] = 120
+    finance["quotas"].extend([old_pool.copy(), dict(old_pool, observed_at="2026-12-20T05:00:00Z", used=1)])
+    row = cli("app.capacity", *command(tmp_path, documents))["candidates"][0]
+    assert not row["eligible"] and row["quota"]["remaining"] is None
+    assert {"quota_period", "billing_period"} <= set(row["reasons"])
+    binding.update(pool_ref=new_pool["pool_ref"], charge_ref=finance["costs"][0]["charge_ref"])
+    row = cli("app.capacity", *command(tmp_path, documents))["candidates"][0]
+    assert row["eligible"] and row["quota"]["remaining"] == 120
+    before = (tmp_path / "history.sqlite").read_bytes()
+    finance["quotas"].extend([dict(old_pool, observed_at="2026-12-20T05:10:00Z", used=None),
+                              dict(old_pool, observed_at="2026-12-20T05:20:00Z", used=0)])
+    cli("app.capacity", *command(tmp_path, documents), code=2)
+    assert (tmp_path / "history.sqlite").read_bytes() == before
+
+
+def test_disconnect_and_finance_have_distinct_expiries(tmp_path, documents, capsys):
+    _, limits, finance = documents
+    limits["limits"][0]["event"] = "disconnected"
+    finance["quotas"][0]["observed_at"] = "2026-12-19T06:15:00Z"
+    for instant, status, remaining in (("06:14:59.999999", "offline", 30),
+                                        ("06:15:00", "unknown", 30),
+                                        ("06:15:00.000001", "unknown", None)):
+        assert capacity.main(command(tmp_path, documents, now=f"2026-12-20T{instant}Z")) == 0
+        row = json.loads(capsys.readouterr().out)["candidates"][0]
+        assert row["status"] == status and row["quota"]["remaining"] == remaining
+        assert ("status_offline" in row["reasons"]) == (status == "offline")
+        assert ("quota_stale" in row["reasons"]) == (remaining is None)
+    assert len(advisor.read_history(tmp_path / "history.sqlite")) == 3

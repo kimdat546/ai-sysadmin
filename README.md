@@ -33,16 +33,18 @@ Kỳ vọng chọn demo-xeon. 4 GB = 4.000.000.000 byte, làm tròn lên 3815 Mi
 
     python -m app.monitor fixtures/monitor.json --now 2026-12-19T06:00:00Z
 
-CLI chỉ đọc một lô tổng hợp trong bộ nhớ. Tối đa 1 MB và 1.000 phần tử mỗi danh sách. Chỉ dùng slug công khai đã rà soát. Giờ UTC bắt buộc, độ chính xác tối đa microgiây. Thiếu trường, nguồn khác fixture, tham chiếu sai, thời điểm quan sát tương lai hoặc mẫu xung đột làm cả lô bị từ chối (mã 2).
+CLI chỉ đọc một lô tổng hợp trong bộ nhớ. Tối đa 1 MB và 1.000 phần tử mỗi danh sách. Chỉ dùng slug công khai đã rà soát. Giờ UTC bắt buộc, độ chính xác tối đa microgiây. Ở chế độ mặc định, thiếu trường bắt buộc, nguồn khác fixture, tham chiếu sai, thời điểm quan sát tương lai hoặc mẫu xung đột làm cả lô bị từ chối (mã 2).
 
+- Có thể thêm memory như [lô mẫu](fixtures/monitor.json). Mỗi mục mang meta và chuỗi meminfo ASCII tối đa 65536 byte. Chỉ dùng bản đã làm sạch. Theo từng máy, giữ tối đa 96 mẫu dưới 24 giờ trong RAM, không ghi DB. Mẫu RAM quá hạn không cung cấp dung lượng hiện tại. RAM không chứng minh kết nối.
+- Dùng --snapshot để đọc cùng dạng lô với mọi source là sanitized-export. Dùng --manual-finance nếu tệp chỉ có providers, costs và quotas với nguồn đó. Đây là dữ liệu tự khai, chưa xác minh. Cả hai chế độ cần --now UTC.
 - Mỗi máy lấy sự kiện mới nhất theo thời điểm quan sát. Trước giây 900, heartbeat còn mới, disconnected là bằng chứng mô phỏng mất kết nối. Từ đúng giây 900 cả hai quá hạn, kết nối chưa biết. Monitor, placement và capacity theo cùng [quy tắc Machines](https://github.com/kimdat546/infrastructure/blob/1f8d2a3/apps/dashboard/src/lib/Machines.svelte). Thiếu mẫu là chưa biết.
-- Trong từng danh sách, cùng ID và thời điểm phải giống hệt sau chuẩn hóa. Mẫu cũ đến muộn không ghi đè. ID tài chính đại diện một dòng ổn định trong một kỳ. Đổi kỳ hoặc phạm vi phải đổi ID.
+- Trong từng danh sách, cùng ID và thời điểm phải giống hệt sau chuẩn hóa. Mẫu cũ đến muộn không ghi đè. ID tài chính đại diện một dòng ổn định trong một kỳ. Đổi kỳ hoặc phạm vi phải đổi ID và tham chiếu khoản hay quỹ. Trong một lô, nếu used đã biết giảm trong cùng chuỗi quota, từ chối lô vì chưa phân biệt được reset với đính chính.
 - Mỗi máy giữ một source_ref trong lô. Dùng giờ lấy mẫu, không dùng giờ nhận. Không suy ra mất kết nối từ mẫu cũ.
 - Fixture monitor mới bắt buộc kind=detail, charge_ref và credit_scope (có thể null) cho phí, pool_ref cho quota. Mỗi charge_ref hoặc pool_ref định danh duy nhất một khoản hoặc quỹ trong kỳ trên toàn lô, gắn với một ID. Mỗi credit_scope khác null chỉ thuộc một dòng phí. Thiếu phạm vi thì số credit chưa biết. Fixture monitor cũ cần bổ sung trường. Hợp đồng context V0.1 giữ nguyên.
 - Chỉ cộng chi tiết độc lập cùng nguồn, nhà cung cấp, dự án, kỳ, giờ lấy mẫu, loại phí và tiền tệ. Dự án hoặc loại phí chưa rõ thì hiển thị riêng. Mỗi quỹ quota báo riêng. Quá hạn hoặc hết kỳ thì hạn mức còn lại chưa biết.
 - Một micro bằng một phần triệu đơn vị tiền. Từng cột cộng riêng, bất kỳ null nào khiến tổng cột chưa biết. Credit theo từng dòng, không trừ vào hóa đơn. Hạn mức còn lại âm biểu thị vượt mức tại thời điểm chụp. Kỳ kết thúc và credit hết hạn ngay tại mốc cuối. Dữ liệu tài chính quá 24 giờ được gắn nhãn quá hạn theo V0.1. Báo cáo không xác nhận số dư khả dụng hoặc quyền chi tiêu.
 
-[Bằng chứng và giới hạn](evaluations/2026-12-19-v02-offline.md)
+[Bằng chứng ban đầu](evaluations/2026-12-19-v02-offline.md) và [thay đổi TTL, phép đo local](docs/sessions/2026-12-20-telemetry.md)
 
 [Đề xuất MCP offline và điều kiện tích hợp](docs/SYS-023.md)
 
