@@ -219,3 +219,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 21/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-21-worker-startup.md) chuyển khóa sau khi đặt alarm trước exec worker. Thêm đối chứng khởi động, lỗi chuyển khóa và so hai mốc giao dịch ngoài bản sao. Chỉ kiểm tĩnh, chưa chạy pytest vì chưa đủ điều kiện bật VM.
 
 - 21/12 ICT · [Kiểm tra trước lượt Linux](docs/sessions/2026-12-21-linux-preflight.md) làm rõ phạm vi tạm dừng và điều kiện chi phí. Ghi hash gói 95f2010 cùng 20 wheel và rủi ro dọn tiến trình khác session. Không bật VM, không chạy test.
+
+- 21/12 ICT · [SYS-017/019](docs/sessions/2026-12-21-guard-boundaries.md) bổ sung bốn ca Linux có tham số cho EOF trước gửi khóa và E2BIG sau nhận khóa. Đã rà tĩnh và kiểm hash gói 6b5e414. Chưa chạy test, VM vẫn dừng.

@@ -1,5 +1,11 @@
 # Project state
-## Hiện hành 21/12/2026 ICT · SYS-017/019/020 chờ bằng chứng billing
+## Hiện hành 21/12/2026 ICT · SYS-017/019 chờ kiểm chứng Linux
+
+Từ 86ae901 trên feat/e480-pilot, [hai kiểm thử mới và gói Linux](docs/sessions/2026-12-21-guard-boundaries.md) tại 6b5e414. Kiểm EOF trước chuyển khóa và lỗi execv sau nhận khóa, mỗi ca gồm giá 3 và 0 micro-USD. Gói đã đối chiếu 38 blob và 20 wheel, dự kiến 318 ca. **Chỉ kiểm tĩnh, chưa chạy test.**
+
+Phiên Chrome sẵn có cho thấy credit compute vượt 0,14 USD, chưa xác nhận hạn hoặc bảo đảm không phát sinh tiền mặt. Giữ VM tắt. Đúng ID stopped và ttl_paused lúc 02:21 ICT, tổng 1.988 giây, ước 0,3092 USD theo đơn giá cũ. Cần đủ bằng chứng chi phí trước khi xác minh các ca mới, dọn driver và hồi quy phục hồi. V1.0 chưa đạt.
+
+## 21/12/2026 ICT · SYS-017/019/020 chờ bằng chứng billing
 
 Trên feat/e480-pilot từ c1ff127, mã vẫn tại 95f2010. [Handoff và hash gói Linux](docs/sessions/2026-12-21-linux-preflight.md). Rà Infrastructure main 5f7cb3a cho thấy tạm dừng bộ điều phối Docker/MCP, chưa thấy cấm riêng việc dùng thủ công máy đã duyệt. Vẫn thiếu xác nhận tài khoản, credit compute hợp lệ, hạn và khả năng chi trả toàn bộ lượt bằng credit. Không resume. Kiểm đúng ID stopped và ttl_paused lúc 02:09 ICT. Tổng 1.988 giây, ước 0,3092 USD theo giá cũ, chưa đối soát.
 
