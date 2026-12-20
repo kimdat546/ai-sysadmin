@@ -69,3 +69,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12/2026 ICT · [SYS-013/014 Mac 13:17](docs/sessions/2026-12-20-mac13.md) còn mở. Replay consult 6/6, thô 0.6B trọn 0/6. Dừng 1.7B 512 do gap 206,46 ms, phục hồi đạt. Kín chỉ qua preflight, chưa chấm. Rà trễ và cách ly runner trước đo.
 
 - 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac14.md) còn mở. Đã rà gap mac13, hoàn tất một chẩn đoán 1.7B 512 no-repack và phục hồi. Chuẩn 2048 giữ nguyên. Runner kín đạt fixture, cần xác minh stdin và sandbox với binary thật cùng rà độc lập tính duy nhất của dẫn chứng trước đo. Chưa chấm kín.
+
+- 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac15.md) còn mở. 1.7B 2048 no-repack có 1/6 đầu ra, đúng ý 1/1, trọn 0/1. Câu 2 dừng vì tải, phục hồi đạt. Completion từ chối --stdin. Chưa xác minh token và refs độc lập, chưa mở đề hay chấm kín.
