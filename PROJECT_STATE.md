@@ -1,9 +1,9 @@
 # Project state
-## Hiện hành 20/12/2026 ICT · SYS-017/020 phục hồi gateway chỉ đọc
+## Hiện hành 20/12/2026 ICT · SYS-020 phục hồi ứng dụng với bốn sổ
 
-Trên feat/e480-pilot từ 976b5dd, mã và test tại fc2a1f6. [Handoff hiện hành](docs/sessions/2026-12-20-gateway-restore.md). 419 test chọn lọc đạt trong VM ARM64, gồm 21 ca mới kiểm [bản sao gateway](docs/OPERATIONS.md#gateway-khi-bản-sao-có-thể-thiếu-giao-dịch). `open_restore` chỉ cho đọc. SQLite mở trực tiếp không có bảo vệ này. Cần căn cứ độc lập về giao dịch và kiểm soát mọi nguồn ghi trước khi dùng lại quỹ.
+Trên feat/e480-pilot từ 025f4be, bài thử và hướng dẫn tại 150799e. [Handoff hiện hành](docs/sessions/2026-12-20-four-db-restore.md). 871 test chọn lọc đạt trong VM ARM64, gồm 13 ca offline_restore. [Diễn tập bốn DB](docs/OPERATIONS.md#diễn-tập-phục-hồi-ứng-dụng-offline) giữ gateway chỉ đọc qua `open_restore`. CLI/API có thể khớp dù bản sao cũ thiếu giao dịch. Cần bằng chứng độc lập về độ mới, nguồn gốc và kiểm soát mọi nguồn ghi trước khi dùng lại quỹ.
 
-Chủ thay hạn cũ lúc 22:41 ICT, tối đa một ngày cho một sandbox. Lượt 15 phút đã kết thúc. CLI xác nhận stopped lúc 22:47:33 và TTL tạm ngừng lúc 22:47:36. Tính cả kiểm TTL là 202 giây, ước 0,0314 USD, cộng dồn 1.419 giây, ước 0,2207 USD. Chưa đối soát hóa đơn. Mac chỉ biên tập và điều phối, test chỉ trong Docker Sandbox.
+Chủ thay hạn cũ lúc 22:41 ICT, tối đa một ngày cho một sandbox. Lượt tối đa 15 phút đã kết thúc. CLI xác nhận stopped lúc 22:58:02 và TTL tạm ngừng lúc 22:58:04. Tính cả kiểm TTL là 219 giây, ước 0,0341 USD, cộng dồn 1.638 giây, ước 0,2548 USD. Chưa đối soát hóa đơn. Mac chỉ biên tập và điều phối, test chỉ trong Docker Sandbox.
 
 V0.1 đạt kỹ thuật offline. **V0.7 và V1.0 chưa đạt.** [31 ca sự cố](evaluations/2026-12-20-incident-review.md) vẫn là ca phát triển theo [phiếu SYS-018](docs/TRAINING.md). [Ma trận nghiệm thu](evaluations/README.md) còn thiếu hồi quy toàn repo sau thay đổi gateway và phục hồi hệ thống. Các mốc, quyền và việc tiếp theo bên dưới là lịch sử.
 

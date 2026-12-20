@@ -12,7 +12,7 @@
 | V0.6 · SYS-017 | [Gateway SQLite](../docs/sessions/2026-12-20-gateway.md) tách kênh và thuê bao. Kiểm giá, quota, quyền, privacy và ngân sách trong giao dịch ghi trước khi gọi. Chỉ chuyển tuyến sau `UNUSED` và xét lại điều kiện trong cùng kỳ. Đã kiểm cạnh tranh, phát lại và [gián đoạn](../docs/sessions/2026-12-20-gateway-recovery.md). | Adapter giả, một giá cố định mỗi lượt. Chưa xác thực chứng từ, đo sử dụng hay đối soát nhà cung cấp. Chưa ngắt được adapter treo. [Consult](../app/consult.py) mặc định không qua gateway. |
 | V0.7 · SYS-018 | [Phiếu rà dữ liệu](../docs/TRAINING.md) và [bộ kiểm metadata](manifest.py) với ví dụ giả. | Thiếu dữ liệu được duyệt và tập test độc lập cho nhiệm vụ dự kiến. Chưa huấn luyện, so với baseline hay xác minh bản quay lui. |
 | V1.0 · SYS-019 | [Drill](../app/drill.py) chỉ cho `quote-handover`. MockApproval gắn hash task và runbook, hiệu lực tối đa 5 phút. [Test](../tests/test_drill.py) kiểm sai phạm vi, hết hạn, trùng khóa, health của trích dẫn và rollback biên nhận khi trễ. Đối chiếu audit `recorded` với receipts. | Chưa xác thực người duyệt, giới hạn đồng thời và cách ly tác vụ thật, watchdog, cleanup, healthcheck và hoàn tác tác động thật. Sửa đồng bộ cả hai bảng có thể qua kiểm tra. Khóa ghi SQLite không giới hạn số adapter đang chạy. |
-| V1.0 · SYS-020 | [Phục hồi ứng dụng](../tests/test_offline_restore.py) trên 3 DB tạm (registry, lịch sử, drill), mã và fixture. CLI chạy lại, API qua ASGI trong tiến trình. [Gateway](../tests/test_gateway.py) kiểm riêng sao lưu `unknown`, mở lại tệp sau crash và [đọc bản sao thiếu giao dịch](../docs/sessions/2026-12-20-gateway-restore.md). | Chưa diễn tập phục hồi hệ thống độc lập gồm sổ gateway, cấu hình và runtime. Chưa có E2E tác vụ được phép qua các bước kiểm soát, review bảo mật và riêng tư, xác minh tài nguyên và chi phí, chủ nghiệm thu cuối. |
+| V1.0 · SYS-020 | [Phục hồi ứng dụng](../tests/test_offline_restore.py) với 4 DB tạm, mã và fixture. CLI chạy từ cây phục hồi. Tiến trình mới kiểm API ASGI, drill và gateway chỉ đọc. Đã kiểm tệp thiếu, sai, trộn mốc và bản cũ còn nguyên. | Chưa xác thực độ mới và nguồn gốc, chưa phục hồi cấu hình và runtime trên hệ thống độc lập. Chưa có E2E tác vụ được phép qua các bước kiểm soát, review bảo mật và riêng tư, xác minh tài nguyên và chi phí, chủ nghiệm thu cuối. |
 
 ### Phân biệt đối soát với hoàn tác
 
@@ -29,6 +29,7 @@
 
 ### Phạm vi các lần chạy
 
+- **SYS-020 tại 150799e** đạt [871 test trong 27 module](../docs/sessions/2026-12-20-four-db-restore.md) trên ARM64, gồm 13 test offline_restore. Tám ca bị loại khỏi lượt chạy. Mười subtest lồng không tính riêng.
 - **Gateway fc2a1f6** đạt [419 test chọn lọc trên ARM64](../docs/sessions/2026-12-20-gateway-restore.md) trong 9 module, gồm 62 gateway và 24 drill. Có 21 ca mới về bản sao và đối chứng.
 
 - **Hồi quy toàn repo** gần nhất ghi nhận [880 test trên Python 3.12.13](../docs/sessions/2026-12-20-incidents.md) ở mốc ce8982e. Sau đó đã đổi `retrieval`, `drill`, thêm `gateway` và test. Chưa có kết quả toàn repo cho mã tại 4338ff9.
