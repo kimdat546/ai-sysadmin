@@ -1,5 +1,6 @@
-"""Mac parser probe only. Public constant, no model or heldout file access."""
+"""Public fixture only. The CLI checks parsers without loading a model."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -11,6 +12,26 @@ from evaluations.heldout import require
 p = r.p
 TEXT = r.blind.frame(dict(question="  Vườn  🌿 e\u0301?", facts=["  Một   hai. "]))
 FD = "/dev/fd/0"
+
+
+def check_public_tokens(phase, report):
+    """Use only with the guarded public fixture. Never report worker data."""
+    def tokens(binary):
+        source = "fd" if binary else "stdin"
+        report(source + "_worker")
+        raw = phase("llama-tokenize", ["--ids"], binary)
+        report(source + "_validation")
+        p.count(raw)
+        return json.loads(raw)
+
+    reference = tokens(False)
+    candidate = tokens(True)
+    if reference != candidate:
+        report("token_mismatch")
+        raise ValueError("token sequence mismatch")
+    report("tokenizer_match")
+    phase("llama-completion", r.FLAGS, True)
+    report("completion_ids_unknown")
 
 
 def probe(root, exe, args, allow_fd):
