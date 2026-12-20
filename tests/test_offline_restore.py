@@ -242,7 +242,14 @@ def checkpoints(workspace):
         patch.setattr(retrieval, "FIXTURES", source / "fixtures")
         assert simulate(db, source, "two", timeout=True) == "timeout"
     with closing(sqlite3.connect(source / GATEWAY)) as db:
-        adapter = Mock(side_effect=[gateway.Result.USED, TimeoutError(), SystemExit()])
+        def script(attempt):
+            if attempt.key == "interrupted":
+                raise SystemExit
+            if attempt.key == "timeout":
+                return gateway.FixtureAdapter(api=gateway.FixtureCase.HANG)(attempt)
+            return gateway.simulate(attempt)
+
+        adapter = Mock(side_effect=script)
         assert submit(db, source, "paid", "fixture-api", adapter)["outcome"] == "used"
         assert submit(db, source, "timeout", "fixture-api", adapter)["outcome"] == "unknown"
         with pytest.raises(SystemExit):

@@ -13,7 +13,8 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from app import drill
+from app import _gateway_worker, drill
+from app._gateway_worker import FixtureCase
 from app.contracts import Amount, Slug, Strict, UtcTimestamp
 
 
@@ -82,8 +83,8 @@ class Attempt:
 
 
 def simulate(attempt: Attempt) -> Result:
-    """A fake completion receipt only. The gateway never invokes a model."""
-    return Result.USED
+    """Default supervised fixture. The gateway never invokes a model."""
+    return FixtureAdapter()(attempt)
 
 
 class _RestoreConnection(sqlite3.Connection):
@@ -371,7 +372,11 @@ def estimate(db, task: drill.Task, approval: drill.MockApproval, now):
 
 
 def execute(db, task: drill.Task, approval: drill.MockApproval, clock, *, adapter=simulate):
-    """Keep the worker guard, but release the SQLite writer lock over each fake call."""
+    """Run the default or a FixtureAdapter under a real per-call deadline.
+
+    Legacy Python callbacks are synchronous trusted test hooks only. They run
+    in the parent and must return on their own.
+    """
     with _workers(db):
         return _execute(db, task, approval, clock, adapter)
 
@@ -398,7 +403,7 @@ def _execute(db, task, approval, clock, adapter):
             _transition(db, attempt, "reserved", result.value)
             if result is not Result.UNUSED:
                 return _reply(result.value, attempt)
-            # Only authoritative non-use permits a new call. Release and hold atomically.
+            # This replay-clock gate controls fallback only, not worker lifetime.
             now = drill.UTC.validate_python(clock())
             if now < start or now - start >= timedelta(seconds=5):
                 return _reply("unused", attempt)
@@ -407,3 +412,18 @@ def _execute(db, task, approval, clock, adapter):
                 return _reply("unused", attempt)
             _reserve(db, fallback)
             attempt = fallback
+
+
+@dataclass(frozen=True)
+class FixtureAdapter:
+    """Trusted synthetic setup per channel, independent of caller-supplied tasks."""
+    api: FixtureCase = FixtureCase.USED
+    local: FixtureCase = FixtureCase.USED
+
+    def __post_init__(self):
+        if type(self.api) is not FixtureCase or type(self.local) is not FixtureCase:
+            raise ValueError("expected fixed fixture cases")
+
+    def __call__(self, attempt: Attempt) -> Result:
+        case = {"fixture-api": self.api, "local-quote": self.local}[attempt.provider]
+        return Result(_gateway_worker.run(case))

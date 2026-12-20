@@ -4,14 +4,19 @@ from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
+import os
 from pathlib import Path
+import select
+import signal
 import sqlite3
+import sys
 from threading import Barrier, Event
+from time import monotonic
 from unittest.mock import Mock
 
 import pytest
 
-from app import consult, drill, gateway as g
+from app import _gateway_worker as worker, consult, drill, gateway as g
 
 NOW = datetime.fromisoformat("2026-12-20T05:01:00Z")
 MINUTE = timedelta(minutes=1)
@@ -733,3 +738,198 @@ class TestGatewayRestore:
                     run(copy, task(), adapter)
                 check_usage(copy, used=1)
             adapter.assert_called_once_with(first["attempt"])
+
+
+@pytest.fixture
+def children(monkeypatch):
+    """Observe real launches and require that even failed children have been reaped."""
+    launched = []
+    spawn = worker._spawn
+
+    def record(case):
+        child = spawn(case)
+        launched.append(child)
+        return child
+
+    monkeypatch.setattr(worker, "_spawn", record)
+    yield launched
+    for child in launched:
+        assert child.returncode is not None and child.stdout.closed
+        with pytest.raises(ChildProcessError):
+            os.waitpid(child.pid, os.WNOHANG)
+
+
+class TestFixtureWatchdog:
+    @pytest.mark.parametrize("case,exit_code", [
+        (g.FixtureCase.HANG, -signal.SIGKILL),
+        (g.FixtureCase.LATE, -signal.SIGKILL),
+        (g.FixtureCase.CRASH, 73),
+        (g.FixtureCase.MALFORMED, 0),
+        (g.FixtureCase.UNKNOWN, 0),
+    ])
+    def test_uncertain_call_never_falls_back(self, tmp_path, children, case, exit_code):
+        path = tmp_path / "held.sqlite"
+        job = task(routes=(API, LOCAL))
+        adapter = g.FixtureAdapter(api=case)
+        with closing(sqlite3.connect(path)) as db:
+            g.initialize(db)
+            g.register(db, period(offer(API), offer(LOCAL)))
+            start = monotonic()
+            response = run(db, job, adapter)  # Replay time stays frozen.
+            elapsed = monotonic() - start
+            child, = children
+            assert child.returncode == exit_code
+            if case in (g.FixtureCase.HANG, g.FixtureCase.LATE):
+                assert worker.TIMEOUT_SECONDS * 0.9 <= elapsed < 2.8
+            assert response["outcome"] == "unknown"
+            attempt = response["attempt"]
+            assert attempt.provider == API.provider and not db.in_transaction
+            assert run(db, task("another"), adapter)["outcome"] == "no_route"
+        with g.open_restore(path) as copy:
+            assert g.pending(copy) == [("unknown", attempt)]
+            balance = g.statement(copy, NOW)
+            assert (balance["used_microusd"], balance["held_microusd"]) == (0, 3)
+            api, local = balance["offers"]
+            assert (api["held_calls"], api["remaining_calls"]) == (1, 1)
+            assert (local["used_calls"], local["remaining_calls"]) == (0, 2)
+            with pytest.raises(PermissionError):
+                g.reconcile(copy, attempt, g.Result.UNUSED)
+        with closing(sqlite3.connect(path)) as db:
+            assert run(db, job, adapter) == response
+            with pytest.raises(ValueError, match="unmatched"):
+                g.recover(db, receipt(attempt, 0))
+            g.reconcile(db, attempt, g.Result.USED)
+            changes = db.total_changes
+            g.reconcile(db, attempt, g.Result.USED)
+            assert db.total_changes == changes
+            with pytest.raises(ValueError):
+                g.reconcile(db, attempt, g.Result.UNUSED)
+            assert not g.pending(db) and run(db, job, adapter)["outcome"] == "used"
+            assert g.statement(db, NOW)["used_microusd"] == 3
+        assert children == [child]
+
+    def test_hung_free_call_keeps_quota(self, db, children):
+        g.register(db, period(offer(LOCAL, remaining_calls=1), offer(API)))
+        job = task(routes=(LOCAL, API))
+        adapter = g.FixtureAdapter(local=g.FixtureCase.HANG)
+        response = run(db, job, adapter)
+        assert response["outcome"] == "unknown"
+        local, api = g.statement(db, NOW)["offers"]
+        assert (local["held_calls"], local["remaining_calls"]) == (1, 0)
+        assert api["remaining_calls"] == 2 and g.statement(db, NOW)["held_microusd"] == 0
+        assert run(db, task("next", (LOCAL,)), adapter)["outcome"] == "no_route"
+        for _ in range(2):
+            g.reconcile(db, response["attempt"], g.Result.UNUSED)
+        assert run(db, job, adapter)["outcome"] == "unused"
+        assert g.statement(db, NOW)["offers"][0]["remaining_calls"] == 1
+        child, = children
+        assert child.returncode == -signal.SIGKILL
+
+    def test_parent_interrupt_reaps_before_crash_recovery(self, tmp_path, children, monkeypatch):
+        path = tmp_path / "interrupted.sqlite"
+        spawn = worker._spawn
+
+        def interrupt_wait(case):
+            child = spawn(case)
+            wait = child.wait
+
+            def interrupt(timeout=None):
+                # Cleanup (including Popen.__exit__) must use the real wait.
+                child.wait = wait
+                # A valid-looking UNUSED alone is insufficient while the child hangs.
+                assert select.select([child.stdout], [], [], timeout)[0]
+                assert child.stdout.read(7) == b"unused\n" and child.poll() is None
+                with closing(sqlite3.connect(path)) as other:
+                    (state, attempt), = g.pending(other)
+                    assert state == "reserved"
+                    with pytest.raises(BlockingIOError):
+                        g.recover(other, receipt(attempt, 0))
+                if sys.platform == "linux":
+                    handles = Path(f"/proc/{child.pid}/fd")
+                    assert {p.name for p in handles.iterdir()} <= {"0", "1", "2"}
+                raise KeyboardInterrupt
+
+            monkeypatch.setattr(child, "wait", interrupt)
+            return child
+
+        monkeypatch.setattr(worker, "_spawn", interrupt_wait)
+        with closing(sqlite3.connect(path)) as db:
+            g.initialize(db)
+            g.register(db, period(offer(API)))
+            with pytest.raises(KeyboardInterrupt):
+                run(db, task(), g.FixtureAdapter(api=g.FixtureCase.HANG))
+        child, = children
+        assert child.returncode == -signal.SIGKILL
+        with closing(sqlite3.connect(path)) as db:
+            (state, attempt), = g.pending(db)
+            assert state == "reserved" and run(db, task())["outcome"] == state
+            check_usage(db, held=1)
+            g.recover(db, receipt(attempt))
+            changes = db.total_changes
+            g.recover(db, receipt(attempt))
+            assert db.total_changes == changes
+            check_usage(db, used=1)
+        assert children == [child]
+
+    def test_default_worker_only_after_admission(self, db, children):
+        g.register(db, period(offer(API)))
+        job = task()
+        assert run(db, job, expires=NOW)["outcome"] == "denied"
+        assert not children
+        first = g.execute(db, job, approval(job), lambda: NOW)
+        assert first["outcome"] == "used" and run(db, job) == first
+        check_usage(db, used=1)
+        child, = children
+        assert child.returncode == 0 and child.args[-1] == "used"
+
+    @pytest.mark.parametrize("seconds,expected", [(0, "used"), (5, "unused")])
+    def test_only_clean_unused_allows_timely_fallback(self, db, children, seconds, expected):
+        g.register(db, period(offer(LOCAL), offer(API)))
+        job = task(routes=(LOCAL, API))
+        ticks = iter([NOW, NOW + timedelta(seconds=seconds)])
+        adapter = g.FixtureAdapter(local=g.FixtureCase.UNUSED)
+        result = g.execute(db, job, approval(job), lambda: next(ticks), adapter=adapter)
+        assert result["outcome"] == expected and run(db, job) == result
+        assert [c.args[-1] for c in children] == (["unused", "used"] if not seconds else ["unused"])
+        assert g.statement(db, NOW)["used_microusd"] == (0 if seconds else 3)
+
+    def test_clean_exit_observed_at_deadline_is_uncertain(self, db, children, monkeypatch):
+        g.register(db, period(offer(API), offer(LOCAL)))
+        job = task(routes=(API, LOCAL))
+
+        def observed_time():
+            return worker.TIMEOUT_SECONDS if children and children[0].returncode == 0 else 0
+
+        monkeypatch.setattr(worker, "monotonic", observed_time)
+        response = run(db, job, g.FixtureAdapter(api=g.FixtureCase.UNUSED))
+        assert response["outcome"] == "unknown"
+        assert g.pending(db) == [("unknown", response["attempt"])]
+        child, = children
+        assert child.returncode == 0
+
+    def test_fallback_has_its_own_watchdog(self, db, children):
+        g.register(db, period(offer(LOCAL), offer(API)))
+        job = task(routes=(LOCAL, API))
+        adapter = g.FixtureAdapter(local=g.FixtureCase.UNUSED, api=g.FixtureCase.HANG)
+        result = run(db, job, adapter)
+        assert result["outcome"] == "unknown" and run(db, job, adapter) == result
+        assert [c.returncode for c in children] == [0, -signal.SIGKILL]
+        assert db.execute("SELECT provider,state FROM attempts ORDER BY rowid").fetchall() == [
+            ("local-quote", "unused"), ("fixture-api", "unknown")]
+        assert g.pending(db) == [("unknown", result["attempt"])]
+        assert g.statement(db, NOW)["held_microusd"] == 3
+
+    def test_start_failure_does_not_free_hold(self, db, children, monkeypatch):
+        g.register(db, period(offer(API)))
+        spawn = Mock(side_effect=OSError("synthetic launch failure"))
+        monkeypatch.setattr(worker, "_spawn", spawn)
+        result = run(db, task())
+        assert result["outcome"] == "unknown" and run(db, task()) == result
+        check_usage(db, held=1)
+        spawn.assert_called_once_with(g.FixtureCase.USED)
+        assert not children
+
+    def test_no_free_form_worker_input(self, children):
+        with pytest.raises(ValueError):
+            g.FixtureAdapter(api="unused")
+        assert not children
