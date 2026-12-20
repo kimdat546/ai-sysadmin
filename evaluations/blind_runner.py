@@ -16,16 +16,28 @@ FLAGS = ("-n", "96", "-b", "64", "-ub", "64", "--seed", "42", "--temp", "0",
 
 def profile(binary, model):
     exe, weights = (json.dumps(str(path.resolve(strict=True))) for path in (binary, model))
+    libraries = []
+    if binary in p.HASHES:
+        libs = ["libomp/lib/libomp.dylib", "llama.cpp/lib/libllama.1.dylib", "llama.cpp/lib/libllama-common.1.dylib",
+                "ggml/lib/libggml.1.dylib", "ggml/lib/libggml-base.1.dylib",
+                "openssl@4/lib/libssl.4.dylib", "openssl@4/lib/libcrypto.4.dylib",
+                "ggml/libexec/libggml-cpu-apple_m4.so"]
+        if binary.name == "llama-completion":
+            libs.append("llama.cpp/lib/libllama-completion-impl.dylib")
+        for name in libs:
+            path = (p.BIN.parent / "opt" / name).resolve(strict=True)
+            libraries.append(f"(literal {json.dumps(str(path))})")
     return f"""(version 1)
 (deny default)
 (import "dyld-support.sb")
 (deny network* file-write* process-fork)
 (allow process-exec (literal {exe}))
 (allow sysctl-read)
+(allow file-read-metadata (subpath "/opt/homebrew"))
 (allow file-read* file-map-executable
-    (literal {exe}) (literal {weights})
-    (subpath "/usr/lib") (subpath "/System/Library")
-    (subpath "/opt/homebrew/Cellar/llama.cpp/1.0.0/lib"))
+    (literal {exe}) {" ".join(libraries)}
+    (subpath "/usr/lib") (subpath "/System/Library"))
+(allow file-read* (literal {weights}))
 """
 
 

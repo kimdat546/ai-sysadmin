@@ -177,3 +177,34 @@ def test_locked_fixture(tmp_path, monkeypatch):
     assert samples == [*range(11), *range(10, 21)]
     with (tmp_path / "pilot.lock").open() as stream:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_private_guard_redaction(monkeypatch, capsys):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    text = "  Bí  mật 🌿 e\u0301\t\n\n"
+    child = Mock(pid=123, returncode=-9, stdout=BytesIO(text.encode()), stderr=BytesIO(text.encode()))
+    child.stdout.fileno = child.stderr.fileno = lambda: 1
+    child.poll.return_value = None
+    channels = []
+
+    def spawn(cmd, **opts):
+        assert text not in repr((cmd, opts))
+        channels.append(opts["stdin"])
+        assert channels[0].read() == text.encode()
+        return child
+
+    sample = dict(load=2, available=5000, pressure=1, swap=0)
+    monkeypatch.setattr(r.p.subprocess, "Popen", spawn)
+    monkeypatch.setattr(r.p.os, "set_blocking", Mock())
+    monkeypatch.setattr(r.p, "task_info", lambda pid: r.p.TaskInfo(resident=1000 << 20))
+    monkeypatch.setattr(r.p, "sample", sample.copy)
+    stats = {}
+    with pytest.raises(RuntimeError, match="^rss$"):
+        r.p.run("dummy", "dummy", text, [], sample.copy(), stats,
+                private_profile="restricted", enforce=r.RunGuard(0))
+    assert "Bí" not in repr((stats, capsys.readouterr()))
+    assert channels[0].closed and child.stdout.closed and child.stderr.closed
+    child.kill.assert_called_once()
+    child.wait.assert_called_once()
