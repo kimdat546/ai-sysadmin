@@ -7,14 +7,17 @@ Release checklist: scope and acceptance; tests recorded; privacy/security review
 
 ## Diễn tập phục hồi ứng dụng offline
 
-Phạm vi dưới đây gồm registry, lịch sử quyết định và drill. Gateway có sổ riêng. Nếu worker bị ngắt, xem [đối soát khoản giữ theo kỳ](sessions/2026-12-20-gateway-recovery.md) trước khi kết luận về số dư. [Ma trận nghiệm thu](../evaluations/README.md) phân biệt các lần diễn tập với phục hồi hệ thống.
-
-Từ gốc repo, dùng môi trường test hiện có. Lệnh dưới chỉ dùng dữ liệu công khai và DB tạm tự tạo. Không đưa đường dẫn DB thật vào diễn tập.
+Chỉ chạy trong Docker Sandbox được duyệt, từ gốc bộ mã công khai đã rà, với Python có đủ phụ thuộc kiểm thử và mạng đã cách ly. [Bài diễn tập](../tests/test_offline_restore.py) tạo bốn DB tạm dưới `.local/`. Không truyền DB vận hành hoặc đưa dữ liệu riêng vào VM.
 
     mkdir -p .local/tmp
-    TMPDIR="$PWD/.local/tmp" .venv/bin/python -B -W error -m pytest -q -p no:cacheprovider tests/test_offline_restore.py tests/test_drill.py
+    TMPDIR="$PWD/.local/tmp" python -B -m pytest -q -p no:cacheprovider tests/test_offline_restore.py
 
-[Quy trình và phạm vi kiểm chứng](sessions/2026-12-20-telemetry.md). Chỉ sao lưu khi các writer đã đóng. Phục hồi vào nơi trống, kiểm digest, toàn vẹn SQLite và đối chiếu chức năng trước khi dùng. Nếu lỗi, giữ nguyên nguồn và không chuyển sang bản khôi phục. Không tự động cắt lịch sử theo giờ phát lại.
+1. **Chốt mốc sao lưu.** Dừng điều phối, chờ mọi worker kết thúc và đóng writer trên cả bốn sổ. Giữ nguyên nguồn và khóa. Sao lưu registry, lịch sử quyết định, drill và gateway bằng SQLite backup vào thư mục mới, cùng mã và fixture đã rà. Việc sao lưu tuần tự không tạo giao dịch chung giữa các DB.
+2. **Kiểm bộ tệp.** Giữ danh sách tệp và SHA-256 của từng bản sao ngoài bộ cần phục hồi. Dùng cùng một mốc để so trước khi tạo đích mới và sau khi chép nguyên byte. Từ chối thiếu DB, lệch hash, liên kết tượng trưng hoặc tệp ngoài danh sách, kể cả WAL. Không xóa WAL để ép khớp. Kiểm `PRAGMA integrity_check` trên cả bốn DB.
+3. **Đọc lại trong không gian riêng.** Đổi tên thư mục nguồn tạm, chạy CLI từ cây đã phục hồi. Tiến trình Python mới kiểm nơi nạp mã, API ASGI, audit drill và gateway qua `open_restore`. So báo cáo, lịch sử, từng giao dịch, khoản giữ, phí và lượt với mốc tham chiếu. Kiểm lại hash sau cùng. Thử ghi lại drill chỉ trên bản nhân trong RAM.
+4. **Khi lỗi hoặc thiếu chứng cứ**, giữ nguyên nguồn, cô lập bản lỗi, dừng gửi việc và tìm bộ sao lưu khác có căn cứ. Không ghép tệp lẻ giữa các mốc, tự tạo DB trống, tự hoàn tiền hay cắt lịch sử theo giờ phát lại.
+
+**Kiểm toàn vẹn không xác nhận nguồn gốc hay độ mới.** Bài thử giữ hash trong bộ nhớ tiến trình cha. Nếu cả bộ cũ khớp hash cũ, CLI và API vẫn có thể trả đúng báo cáo trong khi gateway thiếu giao dịch. Chỉ đọc số liệu như quan sát tại mốc đó. Trước khi cân nhắc cho ghi lại cần xác thực nguồn, đối chiếu với bằng chứng độc lập về giao dịch cuối của từng sổ và xác nhận không còn nguồn ghi khác. Bài thử không cấp quyền này và không khôi phục runtime từ đầu.
 
 ## Gateway khi bản sao có thể thiếu giao dịch
 
@@ -31,10 +34,10 @@ Trong mô phỏng, dùng `with gateway.open_restore(path) as db:` với `path` l
 
 ### Những gì đã kiểm trước đây
 
-- [test_offline_restore.py:19–22](../tests/test_offline_restore.py#L19-L22), [47–66](../tests/test_offline_restore.py#L47-L66) và [137–155](../tests/test_offline_restore.py#L137-L155) sao lưu ba DB, kiểm toàn vẹn, hash bản sao và đối chiếu chức năng. Danh sách DB không có gateway.
+- [Bài thử bốn DB](../tests/test_offline_restore.py#L215-L331) mở rộng [bài thử ba DB](sessions/2026-12-20-telemetry.md) với hai mốc sao lưu và kiểm tra bản cũ khi nguồn đã tách riêng.
 - [test_gateway.py:148–172](../tests/test_gateway.py#L148-L172) sao lưu sang RAM **sau** khi đã có `unknown`. [Dòng 291–302](../tests/test_gateway.py#L291-L302) kiểm lỗi cập nhật cuối. [Dòng 338–411](../tests/test_gateway.py#L338-L411) mở lại cùng tệp sau khi worker thoát và kiểm khóa khi còn worker. Các ca này đều còn dòng giữ. [Bằng chứng chạy chọn lọc](sessions/2026-12-20-gateway-recovery.md#L19-L23) không xác nhận phục hồi từ bản cũ.
 
-Không dùng ba DB đã khôi phục để bù giao dịch gateway. [Lịch sử quyết định](../app/advisor.py#L249-L272) lưu [tóm tắt capacity](../app/capacity.py#L197-L207) với lý do và giờ xét. [Audit và biên nhận drill](../app/drill.py#L58-L67) dù có khóa và scope cũng chỉ phản ánh [lần trích dẫn mô phỏng riêng](../app/drill.py#L142-L170). Cả hai không xác nhận adapter gateway đã tiêu lượt nào.
+Không dùng ba DB còn lại để bù giao dịch gateway. [Lịch sử quyết định](../app/advisor.py#L249-L272) lưu [tóm tắt capacity](../app/capacity.py#L197-L207) với lý do và giờ xét. [Audit và biên nhận drill](../app/drill.py#L58-L67) dù có khóa và scope cũng chỉ phản ánh [lần trích dẫn mô phỏng riêng](../app/drill.py#L142-L170). Cả hai không xác nhận adapter gateway đã tiêu lượt nào.
 
 ### Năm tình huống đã kiểm trên fixture
 
