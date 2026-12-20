@@ -1,0 +1,13 @@
+{
+  "job": {"ram_mib": 1024, "minutes": 10},
+  "cpu": 1, "disk_mib": 512, "privacy": "private",
+  "nodes": [
+    {
+      "id": "demo-a", "source": "fixture", "source_ref": "pulse-a",
+      "observed_at": "2026-12-20T05:00:00Z", "status": "online",
+      "ram_available_mib": 4096, "free_cpu": 2, "disk_free_mib": 8192,
+      "oom_last_15m": 0, "privacy": "private", "window_minutes": 30,
+      "access": "allow", "cost": {"basis": "fixed_sunk", "currency": "USD"}
+    }
+  ]
+}

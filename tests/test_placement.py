@@ -1,0 +1,52 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from app.placement import Request, schedule
+
+DATA = Path("fixtures/placement.json").read_text()
+NOW = "2026-12-20T05:15:00Z"
+
+
+def plan(**changes):
+    data = json.loads(DATA)
+    data["nodes"][0].update(changes)
+    return schedule(Request.model_validate_json(json.dumps(data)), NOW)
+
+
+@pytest.mark.parametrize("change,label", [
+    ({}, None), ({"oom_last_15m": 1}, "oom"), ({"disk_free_mib": 1}, "disk"),
+    ({"ram_available_mib": 511}, "memory"), ({"status": "offline"}, "offline"),
+    ({"free_cpu": None}, "incomplete"), ({"oom_last_15m": None}, "incomplete"),
+    ({"observed_at": "2026-12-20T04:59:59Z", "status": "offline"}, "stale"),
+    ({"observed_at": "2026-12-20T05:15:01Z"}, "future"),
+])
+def test_labeled_cases(change, label):
+    result = plan(**change)
+    alerts = result["candidates"][0]["incidents"]
+    assert [a["code"] for a in alerts] == ([label] if label else [])
+    assert all(a["check"] and a["severity"] for a in alerts)
+    assert result["decision"] == ("queue" if label else "recommend")
+    assert not result["executed"]
+
+
+@pytest.mark.parametrize("change", [
+    {"privacy": "public"}, {"privacy": "unknown"}, {"free_cpu": 0},
+    {"disk_free_mib": 1535}, {"access": "unknown"}, {"window_minutes": None},
+    {"cost": {"basis": "unknown"}},
+    {"cost": {"basis": "metered", "currency": "USD", "rate_microunits_per_hour": 1}},
+])
+def test_deny(change):
+    result = plan(**change)
+    assert result["selected"] is None and result["ranking"] == []
+
+
+def test_fallback_and_duplicates():
+    data = json.loads(DATA)
+    data["nodes"].append(dict(data["nodes"][0]))
+    with pytest.raises(ValueError):
+        Request.model_validate_json(json.dumps(data))
+    data["nodes"][1]["id"] = "demo-b"
+    data["nodes"][0]["privacy"] = "public"
+    assert schedule(Request.model_validate_json(json.dumps(data)), NOW)["ranking"] == ["demo-b"]
