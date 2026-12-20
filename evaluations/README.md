@@ -29,6 +29,7 @@
 
 ### Phạm vi các lần chạy
 
+- **SYS-017/019/020 tại 6fc495d** đạt [299 test trên ARM64](../docs/sessions/2026-12-20-parent-loss.md). Có đối chứng mất khóa khi cha bị SIGKILL. Worker fixture nay giữ khóa chia sẻ đến khi kết thúc, chặn phục hồi sớm trên cùng sổ. Đã kiểm thu hồi bằng subreaper trong test và giữ số lượt ở cả giá 0.
 - **SYS-017/019 tại 5850bb2** đạt [113 test trên ARM64](../docs/sessions/2026-12-20-adapter-watchdog.md) gồm 76 gateway, 24 drill và 13 offline_restore.
 
 - **SYS-020 tại 150799e** đạt [871 test trong 27 module](../docs/sessions/2026-12-20-four-db-restore.md) trên ARM64, gồm 13 test offline_restore. Tám ca bị loại khỏi lượt chạy. Mười subtest lồng không tính riêng.

@@ -213,3 +213,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · [SYS-020](docs/sessions/2026-12-20-four-db-restore.md) thêm gateway vào diễn tập phục hồi ứng dụng cùng registry, lịch sử và drill. Kiểm hai mốc sao lưu, tệp sai hoặc thiếu và bản cũ vẫn khớp hash. 871 test chọn lọc đạt trên ARM64. Giữ nguyên mã ứng dụng.
 
 - 20/12 ICT · [SYS-017/019](docs/sessions/2026-12-20-adapter-watchdog.md) thêm watchdog một giây cho worker gateway mô phỏng, thu hồi khi treo và giữ nguyên khoản chưa rõ. 113 test đạt trên ARM64, gồm 14 ca mới và hồi quy phục hồi bốn DB.
+
+- 20/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-20-parent-loss.md) giữ khóa phục hồi khi cha bị SIGKILL và worker fixture vẫn sống. 299 test chọn lọc đạt trên ARM64, gồm 5 ca mới và hồi quy phục hồi bốn DB.

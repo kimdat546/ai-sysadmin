@@ -21,13 +21,23 @@ Chỉ chạy trong Docker Sandbox được duyệt, từ gốc bộ mã công kh
 
 ## Watchdog cho adapter mô phỏng
 
-Trong Docker Sandbox đã duyệt, dùng `gateway.execute` mặc định hoặc truyền `adapter=gateway.FixtureAdapter(api=gateway.FixtureCase.HANG)` để diễn tập treo trên kênh API giả. Chỉ cấu hình từ mã test tin cậy. Task không chọn chương trình hay kịch bản. [Tiến trình con](../app/_gateway_worker.py) chỉ nhận tên ca cố định, không có tham số DB, khóa, approval hay dữ liệu yêu cầu. Tiến trình cha xét quyền, giữ khóa chia sẻ và ghi bền `reserved` trước khi khởi chạy.
+Trong Docker Sandbox đã duyệt, dùng `gateway.execute` mặc định hoặc truyền `adapter=gateway.FixtureAdapter(api=gateway.FixtureCase.HANG)` để diễn tập treo trên kênh API giả. Chỉ cấu hình từ mã test tin cậy. Task không chọn chương trình hay kịch bản. [Tiến trình con](../app/_gateway_worker.py) chỉ nhận tên ca cố định, không nhận kết nối SQLite, approval hay dữ liệu yêu cầu. Tiến trình cha xét quyền, giữ khóa chia sẻ và ghi bền `reserved` trước khi khởi chạy.
 
 - **Hạn một giây thực cho từng lần gọi**, đo bằng `monotonic` từ trước khi tạo tiến trình. Chỉ nhận kết quả cuối nếu worker thoát mã 0 và trả đúng một phản hồi hợp lệ trước hạn. Khi quá hạn, cha hủy worker còn chạy rồi chờ thu hồi. Thời gian tạo tiến trình, dọn dẹp hoặc chờ SQLite có thể làm tổng thời gian `execute` dài hơn.
 - **Mốc năm giây trên đồng hồ mô phỏng** chỉ giới hạn việc xét chuyển tuyến của gateway sau `UNUSED`. Luôn xét lại quyền, placement, kỳ, giá và quota. Nếu được chuyển, lần gọi kế tiếp có watchdog riêng. Mốc năm giây trong `drill.execute` kiểm tra sau khi xử lý và có thể rollback biên nhận drill.
 - Khi treo, thoát lỗi, trả lỗi hoặc trễ, đọc `pending` và `statement` của kỳ gốc. Giữ tiền và lượt kể cả khi giá 0. Chỉ đối soát `unknown` bằng `reconcile` với bằng chứng cuối riêng. Nếu cha bị ngắt và còn `reserved`, áp dụng [quy trình sau crash](sessions/2026-12-20-gateway-recovery.md). Không suy ra chưa dùng từ việc worker bị dừng.
 
 Giữ tương thích với callback Python cũ cho test tin cậy cần thao tác trong tiến trình cha. Watchdog không giới hạn callback này. Không dùng callback đó để tích hợp nguồn thật. [Test watchdog](../tests/test_gateway.py#L744) chỉ kiểm worker fixture cố định, không xác thực nhà cung cấp.
+
+### Khi cha mất trong lúc gọi adapter
+
+Trên sổ tệp, cha đã nhả khóa ghi SQLite trước khi gọi. `BEGIN IMMEDIATE` thành công không chứng minh worker đã dừng. Worker fixture kế thừa một descriptor chỉ đọc của tệp `.workers`, dùng chung khóa `flock` với cha. Nếu cha mất vì SIGKILL, watchdog một giây cũng mất. Worker treo có alarm sáu giây tính từ khi vào hàm trả lời. Alarm không bao phủ thời gian khởi động Python và không đảm bảo lịch chạy của hệ điều hành.
+
+1. Ngừng gửi việc, giữ nguyên DB gốc và tệp khóa. Kiểm tra `pending` và tiền, lượt đang giữ. Dù pipe đã có dòng `unused`, chưa có kết quả cuối nếu cha chưa xác nhận worker thoát hợp lệ và ghi trạng thái.
+2. Nếu `recover` báo `BlockingIOError`, có tiến trình còn giữ khóa. Không ép mở, thay tệp khóa hay chuyển sang bản sao để quyết toán. Chờ xác minh worker kết thúc. Không dùng số giây đã trôi qua làm bằng chứng.
+3. Khi lấy lại được khóa độc quyền, `reserved` vẫn giữ tiền và lượt cho đến khi có biên nhận fixture cuối khớp lần gọi. Chỉ dùng `recover` trên sổ gốc đã xác định. `reconcile` không chuyển được `reserved`. Không có chứng cứ thì tiếp tục giữ, kể cả lượt giá 0.
+
+Phạm vi là worker cố định, cùng luồng gọi đồng bộ và cùng tệp khóa trên filesystem cục bộ hỗ trợ `flock`. Khóa áp dụng cho cả sổ. Không bảo vệ trước mã tùy ý cùng UID, đường dẫn thay thế, bản sao riêng hoặc callback tự chuyển việc sang luồng khác. Thu hồi tiến trình mồ côi cần tiến trình giám sát thích hợp. Subreaper Linux trong test chỉ phục vụ diễn tập.
 
 ## Gateway khi bản sao có thể thiếu giao dịch
 

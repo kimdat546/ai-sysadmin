@@ -1,9 +1,9 @@
 # Project state
-## Hiện hành 20/12/2026 ICT · SYS-017/019 watchdog cho adapter mô phỏng
+## Hiện hành 20/12/2026 ICT · SYS-017/019/020 khi mất tiến trình cha
 
-Trên feat/e480-pilot từ a8c771f, mã và test tại 5850bb2. [Handoff hiện hành](docs/sessions/2026-12-20-adapter-watchdog.md). 113 test chọn lọc đạt trong VM ARM64, gồm 14 ca watchdog mới và 13 ca phục hồi bốn DB. Gateway thu hồi worker mô phỏng quá hạn, giữ tiền và lượt khi chưa rõ. Callback Python tự truyền vẫn đồng bộ. Chưa xác thực chứng từ, độ mới của bản sao hoặc quyền thực thi thật.
+Trên feat/e480-pilot từ d49f2f9, mã và test tại 6fc495d. [Handoff hiện hành](docs/sessions/2026-12-20-parent-loss.md). 299 test chọn lọc đạt trên ARM64, gồm 5 ca mới và 13 ca phục hồi bốn DB. Đối chứng cho thấy có thể lấy khóa phục hồi khi cha đã mất và worker còn sống. Worker fixture nay kế thừa khóa chia sẻ trên tệp phụ để chặn phục hồi sớm. Sau khi worker thoát, sổ vẫn giữ tiền và lượt đến khi có biên nhận fixture khớp. Giới hạn ở cùng tệp khóa cục bộ, mã đồng bộ tin cậy. Chưa xác thực chứng từ, độ mới của bản sao hoặc quyền thực thi thật.
 
-Chủ thay hạn cũ lúc 22:41 ICT, tối đa một ngày cho một sandbox. Lượt tối đa 15 phút đã kết thúc. CLI xác nhận stopped lúc 23:06:48 và TTL tạm ngừng lúc 23:06:50. Tính cả kiểm TTL là 160 giây, ước 0,0249 USD, cộng dồn 1.798 giây, ước 0,2797 USD. Chưa đối soát hóa đơn. Mac chỉ biên tập và điều phối, test chỉ trong Docker Sandbox.
+Chủ cho phân bổ tối đa một ngày tổng trên cùng sandbox. CLI xác nhận stopped lúc 23:18:05 và TTL tạm ngừng lúc 23:18:07. Tính cả kiểm TTL là 190 giây, ước 0,0296 USD, cộng dồn 1.988 giây, ước 0,3092 USD. Chưa đối soát hóa đơn. Mac chỉ biên tập và điều phối, test chỉ trong Docker Sandbox.
 
 V0.1 đạt kỹ thuật offline. **V0.7 và V1.0 chưa đạt.** [31 ca sự cố](evaluations/2026-12-20-incident-review.md) vẫn là ca phát triển theo [phiếu SYS-018](docs/TRAINING.md). [Ma trận nghiệm thu](evaluations/README.md) còn thiếu hồi quy toàn repo sau thay đổi gateway và phục hồi hệ thống. Các mốc, quyền và việc tiếp theo bên dưới là lịch sử.
 
