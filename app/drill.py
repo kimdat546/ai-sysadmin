@@ -1,6 +1,8 @@
 """Offline approval drill. No remote adapters, commands, arbitrary prompts or live grants."""
 import json
+import re
 import sqlite3
+from collections import Counter
 from datetime import timedelta
 from hashlib import sha256
 from types import MappingProxyType
@@ -65,8 +67,37 @@ def initialize(db: sqlite3.Connection):
     """)
 
 
-def route_for(db, task, limit, per_call):
-    spent, = db.execute("SELECT coalesce(sum(cost),0) FROM receipts").fetchone()
+def ledger_usage(db):
+    """Reconcile successful writes before trusting restored counters, under the writer lock."""
+    pending = set()
+    counts = Counter()
+    spent = 0
+    for key, scope, provider, model, cost, source, stamp in db.execute(
+            "SELECT id, scope, provider, model, cost, source, stamp FROM receipts"):
+        offer = OFFERS.get(provider)
+        counts[provider] += 1
+        if (not offer or model != offer.model or cost != offer.cost_per_call_microusd
+                or counts[provider] > offer.remaining_calls or source != "hd-01"
+                or not re.fullmatch(r"[a-f0-9]{64}", scope)):
+            raise ValueError("invalid ledger receipt")
+        try:
+            if UTC.validate_python(stamp).isoformat() != stamp:
+                raise ValueError
+        except ValueError:
+            raise ValueError("invalid ledger timestamp") from None
+        pending.add((key, scope, stamp))
+        spent += cost
+    for key, scope, stamp in db.execute("SELECT id, scope, stamp FROM audit WHERE outcome='recorded'"):
+        entry = (key, scope, stamp)
+        if entry not in pending:
+            raise ValueError("unmatched ledger audit")
+        pending.remove(entry)
+    if pending:
+        raise ValueError("missing ledger audit")
+    return spent, counts
+
+
+def route_for(task, limit, per_call, spent, counts):
     for route in task.routes:
         offer = OFFERS.get(route.provider)
         if not offer or not offer.available or not route.available or offer.model != route.model:
@@ -79,8 +110,7 @@ def route_for(db, task, limit, per_call):
             continue
         if route.cost_per_call_microusd > per_call:
             continue
-        used, = db.execute("SELECT count(*) FROM receipts WHERE provider=?", (route.provider,)).fetchone()
-        if used < route.remaining_calls and spent + route.cost_per_call_microusd <= limit:
+        if counts[route.provider] < route.remaining_calls and spent + route.cost_per_call_microusd <= limit:
             return route
     return None
 
@@ -94,6 +124,7 @@ def execute(db, task: Task, approval: MockApproval, clock, *, budget_microusd=0)
     scope = task.scope()
     with db:
         db.execute("BEGIN IMMEDIATE")
+        spent, counts = ledger_usage(db)
         start = UTC.validate_python(clock())
 
         def finish(outcome, answer=None):
@@ -113,7 +144,7 @@ def execute(db, task: Task, approval: MockApproval, clock, *, budget_microusd=0)
                 or job.max_cost_currency != "USD"
                 or any(n.source != "fixture" for n in task.placement.nodes)):
             return finish("unplaced")
-        route = route_for(db, task, budget_microusd, approval.limit_microusd)
+        route = route_for(task, budget_microusd, approval.limit_microusd, spent, counts)
         if not route:
             return finish("no_route")
         # Both adapters replay the same fixed public request. No network or model.

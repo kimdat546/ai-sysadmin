@@ -27,3 +27,16 @@ Monitor và capacity dùng chung cách tính quota còn lại. CLI thực từ c
 | capacity như trên và ghi SQLite | 105,631 | 101,798 | 38,06 | 1,180 | 1,082 | 38,50 |
 
 Hai luồng đầu không tạo DB. Tệp SQLite tạm 12.288 byte sau lần đầu và sau làm nóng, đạt 57.344 byte sau 50 lần nữa, tăng 45.056 byte. Đọc lại đủ 52 quyết định. Kích thước logic khi đóng, không đo journal tạm hoặc số byte ghi thiết bị. Không ngoại suy tuyến tính. Một đợt ngắn, không làm lạnh bộ đệm đĩa, không đo agent, máy nguồn, network, điện hoặc vận hành liên tục.
+
+## Sau bad0b9f · SYS-020 và sổ mô phỏng SYS-017/019
+
+[Diễn tập ứng dụng](../../tests/test_offline_restore.py) trên thư mục tự tạo trong .local. Không nhận đường dẫn DB vận hành. Tạo registry qua CLI, ghi lịch sử cả hai định dạng, mô phỏng một yêu cầu hợp lệ và một lần timeout đã rollback. Đóng hết writer, sao lưu từng DB bằng SQLite backup, kiểm integrity_check và lưu digest bản sao trong bộ nhớ. Kèm mã Python và danh sách tệp fixture công khai, gồm context và runbook. Đổi tên thư mục nguồn tạm trước phục hồi sang thư mục mới. Đối chiếu trước và sau như sau.
+
+- CLI ở tiến trình mới từ thư mục phục hồi kiểm report, nhập lại không đổi, hai quyết định recommend và một queue, chạy lại capacity trước và đúng giây 900, monitor và consult. Bỏ trường giờ tạo báo cáo hệ thống khi so sánh.
+- API ASGI trong tiến trình test khởi tạo lại với token tạm mới. Kiểm thiếu token trả 401, cả bảy GET hợp lệ và report khớp CLI. Drill dùng mã đã nạp trong tiến trình test, DB và runbook đã phục hồi. Thử trùng không tính thêm, thử lại sau timeout thành công, đủ hai lượt thì chặn. Không có phí mô phỏng trên tuyến local.
+- Bản sao giữ nguyên qua phát lại. Thử sửa context trong bản sao tạm thành JSON khác vẫn hợp lệ khiến kiểm digest thất bại. Đây là kiểm sai khác với mốc tin cậy trong bộ nhớ, chưa có chữ ký, bản sao độc lập ngoài máy, thử cài mới runtime, snapshot nóng đồng bộ nhiều DB hay phục hồi dịch vụ thật.
+- Thử riêng một lịch sử tạm với ba quyết định ghi lệch thứ tự. Chọn mốc giả định bao gồm đúng biên, rollback giữ cả ba, commit còn đúng bản mới nhất và đọc lại đạt. Không bật xóa tự động. as_of có thể do replay khai báo nên chưa dùng làm tuổi lưu trữ thật. Chưa có chính sách retention cho DB.
+
+Tái hiện trước sửa việc hạ cost về 0 trong SQLite thử nghiệm vẫn qua integrity_check và được chấp nhận khi chạy tiếp. [Drill](../../app/drill.py) nay đối chiếu lượt thành công với giá, model, quota fixture và đúng một audit recorded theo ID, scope, giờ trước khi dùng ngân sách trong cùng giao dịch. Tám ca sai dữ liệu bị chặn trước ghi, gồm mất biên nhận, sai nguồn và audit thừa hoặc thiếu. Không chứng minh tính xác thực hoặc phát hiện được việc sửa đồng bộ cả hai bảng. [Kiểm thử](../../tests/test_drill.py) và phục hồi đạt 26 ca.
+
+    TMPDIR="$PWD/.local/tmp" .venv/bin/python -B -W error -m pytest -q -p no:cacheprovider tests/test_offline_restore.py tests/test_drill.py

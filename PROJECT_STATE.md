@@ -175,3 +175,7 @@ Từ 171b36a, [handoff hiện tại](docs/sessions/2026-12-20-capacity.md). CLI 
 ## 20/12 · SYS-011/012 offline
 
 [Phép đo và kiểm đổi kỳ](docs/sessions/2026-12-20-telemetry.md) sau 67cd6d4. 114 kiểm thử liên quan đạt. Đã đo CLI local, chưa đo máy nguồn hay xác minh provider.
+
+## 20/12 · SYS-020 offline
+
+[Phục hồi ứng dụng và kiểm sổ mô phỏng](docs/sessions/2026-12-20-telemetry.md) sau bad0b9f. CLI, API trong tiến trình và diễn tập từ ba DB tạm đạt. Giữ mở gate live và release.

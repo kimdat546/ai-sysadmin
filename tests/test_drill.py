@@ -132,3 +132,27 @@ def test_expiry_during_drill_rolls_back_receipt(db):
     assert execute(db, job, approval, lambda: next(ticks))["outcome"] == "timeout"
     assert execute(db, job, approval, lambda: boundary)["outcome"] == "unplaced"
     assert db.execute("SELECT count(*) FROM receipts").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("damage", [
+    "UPDATE receipts SET cost=0",
+    "UPDATE receipts SET provider='local-quote'",
+    "UPDATE receipts SET source='unrelated'",
+    "UPDATE receipts SET stamp='2026-12-20T05:01:01+00:00'",
+    "DELETE FROM receipts",
+    "DELETE FROM audit",
+    "UPDATE audit SET scope='invalid'",
+    "INSERT INTO audit SELECT * FROM audit",
+])
+def test_inconsistent_restored_ledger_blocks_retry(db, damage):
+    public = REQ.model_copy(update={"privacy": "public"})
+    assert run(db, task(placement=public, routes=(API,))) == "recorded"
+    with closing(sqlite3.connect(":memory:")) as restored:
+        db.backup(restored)
+        with restored:
+            restored.execute(damage)
+        assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        before = restored.total_changes
+        with pytest.raises(ValueError, match="ledger"):
+            run(restored, task(key="two", placement=public, routes=(API,)))
+        assert restored.total_changes == before

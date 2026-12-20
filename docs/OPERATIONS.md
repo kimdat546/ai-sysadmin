@@ -4,3 +4,12 @@ For each live connector: verified identity, least privilege, read allowed/other 
 Cost: USD 0 incremental cash goal, not guarantee; track subscriptions, existing VPS, energy, usage, actual/accrued/estimated and credits by currency and period; quota units separate. Unknown billing blocks potentially billable work; no account rotation/quota evasion. Subscription UI access distinct from API. Check provider-side caps, terms and reset dates.
 Reliability: backup SQLite/config securely outside public Git; test restore; redact logs, restrict retention, record timestamps; stop inference on RAM pressure; no competition with existing production services.
 Release checklist: scope and acceptance; tests recorded; privacy/security review; resource/cost verification; backup/rollback; owner approval for live deployment; post-deploy health/evidence; docs update. Offline development can proceed with fixtures even when live gates unmet.
+
+## Diễn tập phục hồi ứng dụng offline
+
+Từ gốc repo, dùng môi trường test hiện có. Lệnh dưới chỉ dùng dữ liệu công khai và DB tạm tự tạo. Không đưa đường dẫn DB thật vào diễn tập.
+
+    mkdir -p .local/tmp
+    TMPDIR="$PWD/.local/tmp" .venv/bin/python -B -W error -m pytest -q -p no:cacheprovider tests/test_offline_restore.py tests/test_drill.py
+
+[Quy trình và phạm vi kiểm chứng](sessions/2026-12-20-telemetry.md). Chỉ sao lưu khi các writer đã đóng. Phục hồi vào nơi trống, kiểm digest, toàn vẹn SQLite và đối chiếu chức năng trước khi dùng. Nếu lỗi, giữ nguyên nguồn và không chuyển sang bản khôi phục. Không tự động cắt lịch sử theo giờ phát lại.
