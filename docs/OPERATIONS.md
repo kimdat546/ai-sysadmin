@@ -7,6 +7,8 @@ Release checklist: scope and acceptance; tests recorded; privacy/security review
 
 ## Diễn tập phục hồi ứng dụng offline
 
+Phạm vi dưới đây gồm registry, lịch sử quyết định và drill. Gateway có sổ riêng. Nếu worker bị ngắt, xem [đối soát khoản giữ theo kỳ](sessions/2026-12-20-gateway-recovery.md) trước khi kết luận về số dư. [Ma trận nghiệm thu](../evaluations/README.md) phân biệt các lần diễn tập với phục hồi hệ thống.
+
 Từ gốc repo, dùng môi trường test hiện có. Lệnh dưới chỉ dùng dữ liệu công khai và DB tạm tự tạo. Không đưa đường dẫn DB thật vào diễn tập.
 
     mkdir -p .local/tmp
