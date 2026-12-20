@@ -159,3 +159,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac17-benchmark.md) còn mở. 1.7B 2048 no-repack có 5/6 đầu ra, đúng ý 3/5, trọn 0/5. Câu 6 dừng vì tải, phục hồi đạt. Rà trước lượt mới. Probe 0.6B hoãn, giữ đóng đường nhập kín. b2e015e, 656 test đạt.
 
 - 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac18.md) còn mở. Hết chỗ ghi khi chờ câu 6, chưa chạy model, phục hồi đạt. Kiểm dung lượng trước phiên sau. 1.7B vẫn 5/6 đầu ra, đúng ý 3/5, trọn 0/5. Replay dùng 3 trích đoạn và 3 từ chối trước gọi. Hoãn probe 0.6B.
+
+- 20/12 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac19.md) dừng trước chờ vì đĩa mất 756 MiB trong khoảng 19 s. Ghi thử và phục hồi đạt. Vẫn 5/6 đầu ra, hoãn câu 6 và probe 0.6B.
