@@ -18,3 +18,4 @@
 - Ngày 19/12/2026 chủ giao nghiệm thu kỹ thuật tới V1.0, chủ nghiệm thu cuối. Quyền live, chi phí và gate Infrastructure vẫn xét riêng.
 - 00:26 ICT 20/12/2026, chủ duyệt tự thử lại Qwen3-0.6B và các lượt benchmark model local tiếp theo trên Mac hiện tại khi đủ điều kiện an toàn. Quyết định này thay yêu cầu hỏi lại từng lượt trong handoff cũ. Giữ nguyên gate kỹ thuật, quyền dữ liệu và chi phí.
 - 00:50 ICT 20/12/2026, chủ duyệt bổ sung thử AI local trên ThinkPad E480 Linux qua SSH riêng hiện có, một CPU logic, một luồng suy luận, tối đa 2 GiB cho cả nhóm, không swap hay GPU. Chỉ dữ liệu công khai, không mạng khi suy luận, bảo vệ Dify và AdGuard Home. Không mở quyền quản trị, cài dịch vụ, telemetry execution, trả phí hoặc deploy. Quyền Mac giữ nguyên.
+- 13:17 ICT 20/12/2026, chủ duyệt hoàn thiện quy tắc, chẩn đoán Mac no-repack và đánh giá kín offline sau khi khóa cấu hình. Vi phạm guard thì dừng model. Không dùng đề kín để phát triển, huấn luyện hay RAG.
