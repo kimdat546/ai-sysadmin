@@ -2,7 +2,7 @@
 
 ## Ma trận nghiệm thu V1.0
 
-**Chưa đạt tại 4338ff9, 20/12/2026 ICT.** Đối chiếu tĩnh với [roadmap](../ROADMAP.md), [ticket](../BACKLOG.md) và [điều kiện vận hành](../docs/OPERATIONS.md). Kết quả dưới đây từ các lần chạy đã ghi trong handoff. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
+**Chưa đạt tại 95f2010, 21/12/2026 ICT.** [Sửa khởi động worker và kiểm mốc phục hồi](../docs/sessions/2026-12-21-worker-startup.md) mới qua kiểm tra tĩnh, chưa có kết quả chạy lại. Đối chiếu tĩnh với [roadmap](../ROADMAP.md), [ticket](../BACKLOG.md) và [điều kiện vận hành](../docs/OPERATIONS.md). Kết quả dưới đây từ các lần chạy đã ghi trong handoff. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
 
 | Phạm vi | Bằng chứng hiện có | Phần còn mở |
 |---|---|---|

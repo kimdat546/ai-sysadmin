@@ -1,7 +1,13 @@
 # Project state
-## Hiện hành 20/12/2026 ICT · SYS-017/019/020 khi mất tiến trình cha
+## Hiện hành 21/12/2026 ICT · SYS-017/019/020 chờ kiểm chứng Linux
 
-Trên feat/e480-pilot từ d49f2f9, mã và test tại 6fc495d. [Handoff hiện hành](docs/sessions/2026-12-20-parent-loss.md). 299 test chọn lọc đạt trên ARM64, gồm 5 ca mới và 13 ca phục hồi bốn DB. Đối chứng cho thấy có thể lấy khóa phục hồi khi cha đã mất và worker còn sống. Worker fixture nay kế thừa khóa chia sẻ trên tệp phụ để chặn phục hồi sớm. Sau khi worker thoát, sổ vẫn giữ tiền và lượt đến khi có biên nhận fixture khớp. Giới hạn ở cùng tệp khóa cục bộ, mã đồng bộ tin cậy. Chưa xác thực chứng từ, độ mới của bản sao hoặc quyền thực thi thật.
+Trên feat/e480-pilot từ 3e614fe, [mã và kế hoạch kiểm chứng tại 95f2010](docs/sessions/2026-12-21-worker-startup.md). Đặt alarm trước exec worker, chuyển khóa sau tín hiệu sẵn sàng. Thêm đối chứng treo khởi động khi cha sống hoặc bị SIGKILL, kiểm giữ tiền và quota kể cả giá 0. Đối chiếu bốn DB chỉ đọc với hai mốc lấy từ nguồn trước sao lưu. Chưa chứng minh nguồn ghi duy nhất.
+
+**Chỉ kiểm tĩnh, chưa chạy pytest trên bản này.** Ưu tiên chạy nhóm startup riêng, hồi quy gateway, drill và phục hồi khi đủ điều kiện. Infrastructure d7c30af ghi Docker tạm dừng, chưa xác minh credit hợp lệ. Không bật VM. Đúng ID stopped và ttl_paused lúc 02:00 ICT. Tổng thời gian ghi nhận 1.988 giây trên 86.400 giây, ước 0,3092 USD theo giá cũ, chưa đối soát. V1.0 chưa đạt.
+
+## 20/12/2026 ICT · SYS-017/019/020 khi mất tiến trình cha
+
+Trên feat/e480-pilot từ d49f2f9, mã và test tại 6fc495d. [Handoff mất cha](docs/sessions/2026-12-20-parent-loss.md). 299 test chọn lọc đạt trên ARM64, gồm 5 ca mới và 13 ca phục hồi bốn DB. Đối chứng cho thấy có thể lấy khóa phục hồi khi cha đã mất và worker còn sống. Worker fixture nay kế thừa khóa chia sẻ trên tệp phụ để chặn phục hồi sớm. Sau khi worker thoát, sổ vẫn giữ tiền và lượt đến khi có biên nhận fixture khớp. Giới hạn ở cùng tệp khóa cục bộ, mã đồng bộ tin cậy. Chưa xác thực chứng từ, độ mới của bản sao hoặc quyền thực thi thật.
 
 Chủ cho phân bổ tối đa một ngày tổng trên cùng sandbox. CLI xác nhận stopped lúc 23:18:05 và TTL tạm ngừng lúc 23:18:07. Tính cả kiểm TTL là 190 giây, ước 0,0296 USD, cộng dồn 1.988 giây, ước 0,3092 USD. Chưa đối soát hóa đơn. Mac chỉ biên tập và điều phối, test chỉ trong Docker Sandbox.
 
