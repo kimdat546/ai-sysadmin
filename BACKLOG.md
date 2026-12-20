@@ -95,3 +95,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 · [SYS-011/016](docs/sessions/2026-12-20-telemetry.md) thống nhất telemetry quá hạn từ giây 900, 268 test liên quan đạt. Chưa nghiệm thu live.
 
 - 20/12 · [Kiểm cuối SYS-011/012/020](docs/sessions/2026-12-20-telemetry.md) 825 test đạt. Chờ các gate máy nguồn, quyền billing, phục hồi hệ thống và nghiệm thu.
+
+- 20/12 ICT · [SYS-013/014](docs/sessions/2026-12-20-consult-capacity.md) bỏ lượt Mac trước chờ do đĩa dưới 8192 MiB. Câu 6 vẫn thiếu, giữ nguyên điểm model.
