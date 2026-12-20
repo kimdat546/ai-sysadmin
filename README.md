@@ -107,3 +107,11 @@ Fixture chọn lab, vừa đủ 4578 MiB sau dự phòng và 30 phút quota. B�
 - Mã 0 đi kèm recommend hoặc queue. Lỗi truy cập, dữ liệu xung đột, sai hợp đồng hay lỗi DB trả mã 2. Không dùng lại mẫu cũ. --history tùy chọn lưu yêu cầu, nguồn, thời điểm, kết quả và lý do vào DB cục bộ, không lưu payload Dashboard hoặc chi tiết tài chính. DB tồn tại tới khi chủ quản lý theo chính sách lưu giữ. Chỉ dùng DB riêng tin cậy, chưa chống sửa.
 
 Xem [hợp đồng, giới hạn và bằng chứng](docs/sessions/2026-12-20-capacity.md) và [tình trạng MCP](docs/SYS-023.md).
+
+### V0.6 · Dự toán và quota qua gateway ngoại tuyến
+
+[app.gateway](app/gateway.py) là thư viện mô phỏng riêng. [Ví dụ có kiểm thử](tests/test_gateway.py) dùng SQLite tạm, yêu cầu `drill.Task`, `MockApproval`, đồng hồ UTC và adapter giả chỉ trả trạng thái dùng lượt. Không có thông tin xác thực, kết nối nhà cung cấp hay quyền chạy thật. Tra hướng dẫn qua `app.consult` vẫn đi thẳng đến trích dẫn hoặc từ chối.
+
+1. Tạo DB trống bằng `initialize`, dùng `register` ghi các kỳ fixture theo thứ tự, không chồng lấn. Dùng một DB chung cho các yêu cầu và một kết nối riêng cho mỗi worker. Ngân sách mặc định 0 micro-USD. Mỗi kênh có quỹ lượt, nguồn, hạn và quyền mô phỏng riêng. Thuê bao chỉ để quan sát.
+2. Dùng `estimate` để xem tuyến và phí dự kiến. `execute` kiểm lại điều kiện khi giữ chỗ. `statement` tách số lượt, phí đã dùng và đang giữ. Mỗi lượt có giá cố định theo fixture. Thiếu giá hoặc quota thì loại tuyến.
+3. Gửi lại cùng yêu cầu với cùng khóa khi cần đọc kết quả. Nếu kết quả chưa rõ, giữ cả tiền và lượt. Chỉ dùng `reconcile` cho trạng thái `unknown` với biên nhận giả lập khớp lần gọi. Không tự giải phóng khi hết hạn. Xem [trạng thái, phạm vi và giới hạn](docs/sessions/2026-12-20-gateway.md).

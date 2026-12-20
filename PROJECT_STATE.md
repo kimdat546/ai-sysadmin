@@ -213,3 +213,7 @@ Từ dfa8401, ghi hash trước đo tại f329209. [Bằng chứng và handoff](
 ## 20/12 ICT · SYS-014/017 tư vấn mặc định
 
 Từ 15c0e59, đóng băng nhãn tại 8c1d212, kiểm thử tại 8ab956d. [Handoff và bằng chứng](docs/sessions/2026-12-20-consult-default.md). CLI và hàm mặc định khớp 12 ca công khai cũ và 8 ca bổ sung, 9 trích dẫn và 11 từ chối, không gọi model. Giữ nguyên ứng dụng. 798 test đạt trên tập an toàn trong VM ARM64. Đã xác nhận stopped 21:48:37, TTL paused, ước cộng dồn 0,1386 USD. Chưa có đánh giá độc lập, gateway V0.6 hay nghiệm thu V1.0.
+
+## 20/12 ICT · SYS-017 gateway ngoại tuyến
+
+Từ 0369b84, triển khai và kiểm thử tại 254edbe. [Handoff và bằng chứng](docs/sessions/2026-12-20-gateway.md). Dự toán, quota và giữ chỗ theo kỳ trên SQLite riêng. Trạng thái chưa rõ tiếp tục giữ tiền và lượt, chỉ chuyển tuyến sau xác nhận chưa dùng và xét lại quyền. 392 test liên quan đạt trong VM, gồm 35 test gateway. Consult mặc định và lịch sử cũ vẫn qua hồi quy. Còn thiếu phục hồi lần gọi dở, adapter và billing thật. Sandbox stopped 21:59:42, TTL paused, ước cộng dồn 0,1696 USD. Chưa nghiệm thu V0.6.
