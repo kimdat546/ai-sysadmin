@@ -209,3 +209,7 @@ Từ d719465, [đăng ký trước](evaluations/2026-12-20-cloud-plan.md) tại 
 ## 20/12 ICT · SYS-013/014 kết quả thử nghiệm đã đăng ký
 
 Từ dfa8401, ghi hash trước đo tại f329209. [Bằng chứng và handoff](docs/sessions/2026-12-20-cloud-results.md). Mã cũ tái hiện cả hai lỗi “phải”, bản sửa đạt 93 test liên quan trên ARM64. Khớp ID 8/8 lần sinh, đúng OK 0/2. Cả hai nhóm đều có 3 lần trích dự phòng và 3 lần từ chối trước gọi. Ứng dụng đúng 12/12 trên fixture, model được nhận trực tiếp 0/6 lần gọi. Chưa chọn model. Đã xác nhận stopped 21:36:56, TTL paused, ước cộng dồn 0,1076 USD.
+
+## 20/12 ICT · SYS-014/017 tư vấn mặc định
+
+Từ 15c0e59, đóng băng nhãn tại 8c1d212, kiểm thử tại 8ab956d. [Handoff và bằng chứng](docs/sessions/2026-12-20-consult-default.md). CLI và hàm mặc định khớp 12 ca công khai cũ và 8 ca bổ sung, 9 trích dẫn và 11 từ chối, không gọi model. Giữ nguyên ứng dụng. 798 test đạt trên tập an toàn trong VM ARM64. Đã xác nhận stopped 21:48:37, TTL paused, ước cộng dồn 0,1386 USD. Chưa có đánh giá độc lập, gateway V0.6 hay nghiệm thu V1.0.

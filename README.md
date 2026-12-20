@@ -61,6 +61,8 @@ Xem status trước khi dùng dẫn chứng. Khi thiếu căn cứ, các đoạn
 
 CLI chỉ in kết quả cuối, không gọi model. `quote` là nguyên văn từ fixture kèm [id] trong text, id, tài liệu, giờ quan sát và giờ xét. `abstain` là từ chối. Khi truyền hàm phản hồi offline vào `consult`, chỉ câu khớp nguyên đoạn và đúng mã trong ngoặc vuông mới nhận nhãn `model`. Chỉ hiển thị `Review.final`. [Handoff và số liệu phát lại](docs/sessions/2026-12-20-consult.md).
 
+Khi tra hướng dẫn, `reason=no_responder` cho biết ứng dụng trích trực tiếp vì không có hàm phản hồi. `reason=unverified` cho biết câu sinh không đạt kiểm tra và ứng dụng đã trích dự phòng. [Đối chứng 20 ca công khai và kiểm tra CLI](docs/sessions/2026-12-20-consult-default.md).
+
 ### V0.4 và V0.5 · Kiểm tra sự cố trước khi chọn máy
 
     .venv/bin/python -B -m app.consult "Máy nào đang có sự cố?" \

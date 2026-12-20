@@ -106,3 +106,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 ICT · [SYS-013/014 replay cloud](docs/sessions/2026-12-20-cloud-consult.md) còn mở. Kiểm chứng bản sửa “phải”, chạy lại test lỗi, đối chiếu ID tokenizer với completion và thử cấu hình đăng ký trước khi có quyền mới. Không đổi điểm thô, không tự bật máy.
 
 - 20/12 ICT · [SYS-013/014 thử nghiệm cloud](docs/sessions/2026-12-20-cloud-results.md) đã kiểm chứng sửa “phải”, token và callback. Còn mở. Chưa chứng minh lợi ích của model cho trích nguyên văn. Giữ đường quy tắc và ưu tiên đánh giá độc lập trước khi chọn model.
+
+- 20/12 ICT · [SYS-014/017 tư vấn mặc định](docs/sessions/2026-12-20-consult-default.md) đã kiểm tra 20 ca phát triển và CLI thật, giữ đường trích dẫn không gọi model. Còn mở. V0.6 cần tách registry model, API, subscription và kiểm soát quota, giá, đo sử dụng, chống tính trùng và chuyển tuyến đủ quyền. Chưa có adapter thật.
