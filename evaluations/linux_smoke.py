@@ -28,11 +28,13 @@ def verify_limits(read):
 
 def verify_file(path, digest, machine=None):
     with path.open("rb") as stream:
-        header = stream.read(20)
+        header = stream.read(64)
         if machine is None:
             require(header.startswith(b"GGUF"))
         else:
-            require(header.startswith(b"\x7fELF\x02\x01"))
+            require(machine in (62, 183))
+            require(len(header) == 64 and header.startswith(b"\x7fELF\x02\x01\x01"))
+            require(int.from_bytes(header[16:18], "little") in (2, 3))
             require(int.from_bytes(header[18:20], "little") == machine)
         stream.seek(0)
         require(hashlib.file_digest(stream, "sha256").hexdigest() == digest)
@@ -47,6 +49,7 @@ def main(machine, binary_digest, model_digest):
     signal.alarm(28)
     end = time.monotonic() + 25
     require(sys.platform == "linux" and os.getuid() == 65534)
+    require({"x86_64": 62, "aarch64": 183}.get(os.uname().machine) == int(machine))
     require(os.sched_getaffinity(0) == {0})
     require({name for _, name in socket.if_nameindex()} <= {"lo"})
     verify_limits(lambda key: (Path("/sys/fs/cgroup") / key).read_text().strip())

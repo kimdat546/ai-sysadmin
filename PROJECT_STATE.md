@@ -155,3 +155,6 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 - 20/12 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac19.md) dừng trước chờ vì đĩa mất 756 MiB trong khoảng 19 s. Ghi thử và phục hồi đạt. Vẫn 5/6 đầu ra, hoãn câu 6 và probe 0.6B.
 
 - 20/12 ICT · [SYS-013/014 Mac và Docker](docs/sessions/2026-12-20-mac20.md) dừng trước câu 6 vì tải 6,397, phục hồi đạt. Docker Linux có runner và test offline, chờ daemon cục bộ độc lập và image tin cậy. Chưa chạy smoke.
+
+- 20/12 ICT · [SYS-013/014 Docker Cloud](docs/sessions/2026-12-20-cloud-preflight.md) dừng trước tạo máy, chờ xác minh compute credit và nguồn Q4_K_M chính thức. Siết kiểm tra ELF Linux, 133 test đạt.
+- 20/12 · [Shell Large](docs/sessions/2026-12-20-cloud-preflight.md) đã thử exec và xác nhận stopped. SYS-013/014 chờ cgroup riêng có thể kiểm chứng. 675 test đạt.

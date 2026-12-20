@@ -51,19 +51,20 @@ def test_unapproved_never_calls_docker(monkeypatch):
 
 def test_hash_and_elf(tmp_path):
     path = tmp_path / "fixture"
-    for header in [b"\xcf\xfa\xed\xfe", b"\x7fELF\x02\x01"]:
-        data = header.ljust(18, b"\0") + bytes([183, 0])
-        path.write_bytes(data)
-        digest = hashlib.sha256(data).hexdigest()
-        if header.startswith(b"\x7f"):
-            guest.verify_file(path, digest, 183)
-        else:
+    for machine in (62, 183, 40):
+        header = b"\x7fELF\x02\x01\x01".ljust(16, b"\0") + bytes([3, 0, machine, 0])
+        for data in (header, header.ljust(64, b"\0"), b"\xcf\xfa\xed\xfe"):
+            path.write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            if len(data) == 64 and machine in (62, 183):
+                guest.verify_file(path, digest, machine)
+            else:
+                with pytest.raises(RuntimeError):
+                    guest.verify_file(path, digest, machine)
             with pytest.raises(RuntimeError):
-                guest.verify_file(path, digest, 183)
-        with pytest.raises(RuntimeError):
-            guest.verify_file(path, digest, 62)
-        with pytest.raises(RuntimeError):
-            guest.verify_file(path, "0"*64, 183)
+                guest.verify_file(path, digest, 183 if machine == 62 else 62)
+            with pytest.raises(RuntimeError):
+                guest.verify_file(path, "0"*64, machine)
     path.write_bytes(b"GGUFtest")
     guest.verify_file(path, hashlib.sha256(b"GGUFtest").hexdigest())
     with pytest.raises(RuntimeError):
