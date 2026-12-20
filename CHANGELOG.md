@@ -185,3 +185,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 
 - 20/12 ICT · [SYS-013/014](docs/sessions/2026-12-20-consult-capacity.md) bỏ lượt Mac trước chờ do đĩa dưới 8192 MiB. Câu 6 vẫn thiếu, giữ nguyên điểm model.
 - 20/12 ICT · [SYS-014](docs/sessions/2026-12-20-consult-capacity.md) thêm truy vấn chọn máy tiếng Việt và --text vào app.consult, tách kết quả quy tắc khỏi phản hồi model. 864 kiểm thử đạt.
+
+- 20/12 ICT · [SYS-015/016](docs/sessions/2026-12-20-incidents.md) chốt 31 ca công khai giả lập theo đặc tả. Baseline 130ae2a khớp 23/31, thiếu 8 nhãn.
