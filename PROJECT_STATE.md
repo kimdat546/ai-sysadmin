@@ -145,3 +145,5 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 - 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac14.md) còn mở. Đã rà gap mac13, hoàn tất một chẩn đoán 1.7B 512 no-repack và phục hồi. Chuẩn 2048 giữ nguyên. Runner kín đạt fixture, cần xác minh stdin và sandbox với binary thật cùng rà độc lập tính duy nhất của dẫn chứng trước đo. Chưa chấm kín.
 
 - 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac15.md) còn mở. 1.7B 2048 no-repack có 1/6 đầu ra, đúng ý 1/1, trọn 0/1. Câu 2 dừng vì tải, phục hồi đạt. Completion từ chối --stdin. Chưa xác minh token và refs độc lập, chưa mở đề hay chấm kín.
+
+- 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac16.md) còn mở. Probe công khai dừng sau hai worker tokenizer, phục hồi đạt. Chưa xác minh ID, giữ đóng đề thật. 1.7B vẫn 1/6, còn câu 2–6. 17bf0fa thêm kiểm theo bước, 652 test đạt.
