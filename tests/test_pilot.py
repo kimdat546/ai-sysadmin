@@ -454,7 +454,8 @@ def test_no_repack_scope(monkeypatch, tmp_path, args):
 @pytest.mark.parametrize("enabled,error", [
     (False, None), (True, None), (True, "rss"), (True, "unknown option"),
 ])
-def test_repack_completion(monkeypatch, tmp_path, capsys, enabled, error):
+@pytest.mark.parametrize("benchmark", [False, True])
+def test_repack_completion(monkeypatch, tmp_path, capsys, enabled, error, benchmark):
     import hashlib
     from unittest.mock import Mock
 
@@ -483,8 +484,11 @@ def test_repack_completion(monkeypatch, tmp_path, capsys, enabled, error):
     spawn = Mock(side_effect=[tokenizer, completion])
     monkeypatch.setattr(p.subprocess, "Popen", spawn)
     args = ["--model", "1.7B", "--question", "1", "--diagnostic-512"]
+    if benchmark:
+        args.pop()
+        args[-1] = "6"
     if enabled:
-        args.append("--diagnostic-no-repack")
+        args.append("--benchmark-no-repack" if benchmark else "--diagnostic-no-repack")
     if error:
         with pytest.raises(RuntimeError, match=error):
             p.main(args)
@@ -495,14 +499,19 @@ def test_repack_completion(monkeypatch, tmp_path, capsys, enabled, error):
     assert second.count("--no-repack") == int(enabled)
     assert second[:4] == ["/usr/bin/sandbox-exec", "-p", p.PROFILE, str(p.BIN / "llama-completion")]
     assert second[4:17] == ["--offline", "-m", str(tmp_path / "fixture"), "-t", "1", "-tb", "1",
-                            "-c", "512", "-ngl", "0", "--device", "none"]
+                            "-c", "2048" if benchmark else "512", "-ngl", "0", "--device", "none"]
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     row = rows[-2]
     for entry in (rows[0], row):
-        assert entry.get("diagnostic_no_repack", False) is enabled
+        assert entry.get("benchmark_no_repack" if benchmark else "diagnostic_no_repack", False) is enabled
     assert row.get("stop") == error
     assert ("answer" in row) == (error is None)
-    assert not p.answered_indices(rows)
+    from evaluations.blind_runner import FLAGS
+    source = ["--no-escape", "-p", p.frame(p.QUESTIONS[5 if benchmark else 0])]
+    assert first == second[:3] + [str(p.BIN / "llama-tokenize")] + second[4:17] + source + ["--ids"]
+    assert second[17:] == source + list(FLAGS) + (["--no-repack"] if enabled else [])
+    assert p.answered_indices(rows) == ({6} if benchmark and not enabled else set())
+    assert p.answered_indices(rows, benchmark=True) == ({6} if benchmark and enabled and not error else set())
     if error == "rss":
         completion.kill.assert_called_once()
         assert row["generation"]["peak"] == 2000
@@ -528,3 +537,38 @@ def test_mac13_interval(monkeypatch):
     assert stats["after_wait_ms"] == 0.002125
     assert stats["gap_ms"] == 206.463709
     assert stats["lag_phase"] == "interval"
+
+
+@pytest.mark.parametrize("args", ["0.6B --question 1", "1.7B", "1.7B --question 1 --diagnostic-512",
+                                  "1.7B --question 1 --diagnostic-no-repack"])
+def test_benchmark_scope(args):
+    with pytest.raises(SystemExit):
+        p.main(["--benchmark-no-repack", "--model", *args.split()])
+
+
+def test_benchmark_identity():
+    row = dict(model="Qwen3-1.7B", context=2048, sha256=p.MODELS["1.7B"][1],
+               question=p.QUESTIONS[0], answer="x", benchmark_no_repack=True)
+    rows = [row | change for change in (dict(context=512), dict(sha256="bad"),
+            dict(model="Qwen3-0.6B"), dict(benchmark_no_repack=False))]
+    with pytest.raises(ValueError):
+        p.answered_indices(rows)
+    assert not p.answered_indices(rows, benchmark=True, model=row["model"])
+
+
+@pytest.mark.parametrize("bad", range(3))
+def test_benchmark_hash_before_worker(monkeypatch, tmp_path, bad):
+    from unittest.mock import Mock
+    paths = [tmp_path / name for name in ("tokenizer", "completion", "model.gguf")]
+    for i, path in enumerate(paths):
+        path.write_bytes(b"bad" if i == bad else b"x")
+    digest = p.hashlib.sha256(b"x").hexdigest()
+    monkeypatch.setattr(p, "ROOT", tmp_path)
+    monkeypatch.setattr(p, "HASHES", dict.fromkeys(paths[:2], digest))
+    monkeypatch.setattr(p, "MODELS", {"1.7B": ("model.gguf", digest)})
+    monkeypatch.setattr(p, "baseline", Mock())
+    monkeypatch.setattr(p, "run", Mock())
+    with pytest.raises(ValueError, match="digest"):
+        p.main(["--model", "1.7B", "--question", "1", "--benchmark-no-repack"])
+    p.run.assert_not_called()
+    p.baseline.assert_called_once()

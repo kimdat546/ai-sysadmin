@@ -296,10 +296,18 @@ def run(model, tool, prompt, flags, base, stats, context=CONTEXT, *, private_pro
     return out.decode().strip()
 
 
-def answered_indices(rows):
+def answered_indices(rows, *, benchmark=False, model=None):
     """Count standard coverage across runs, including older logs without an index."""
+    rows = list(rows)
+    if model is None and len({r.get("model") for r in rows if "question" in r}) > 1:
+        raise ValueError("select a model")
     return {i for row in rows for i, question in enumerate(QUESTIONS, 1)
             if row.get("context", CONTEXT) == CONTEXT
+            and (model is None or row.get("model") == model)
+            and row.get("benchmark_no_repack", False) is benchmark
+            and not row.get("diagnostic_no_repack")
+            and (not benchmark or (row.get("model") == "Qwen3-1.7B"
+                 and row.get("sha256") == MODELS["1.7B"][1] and row.get("context") == 2048))
             and row.get("question") == question and "stop" not in row
             and isinstance(row.get("answer"), str)
             and row["answer"].removesuffix("[end of text]").strip()}
@@ -315,11 +323,18 @@ def main(argv=None):
                         help="Use context 512 for diagnostics only, excluded from coverage")
     parser.add_argument("--diagnostic-no-repack", action="store_true",
                         help="Disable completion weight repacking for the 1.7B question 1 diagnostic")
+    parser.add_argument("--benchmark-no-repack", action="store_true")
     args = parser.parse_args(argv)
+    if args.benchmark_no_repack and (
+            args.model != "1.7B" or args.question is None or args.diagnostic_512
+            or args.diagnostic_no_repack):
+        parser.error("benchmark requires one 1.7B question without diagnostics")
     if args.diagnostic_no_repack and not (
             args.diagnostic_512 and args.model == "1.7B" and args.question == 1):
         parser.error("--diagnostic-no-repack requires --diagnostic-512 --model 1.7B --question 1")
     diagnostic = {"diagnostic_no_repack": True} if args.diagnostic_no_repack else {}
+    if args.benchmark_no_repack:
+        diagnostic = {"benchmark_no_repack": True}
     context = DIAGNOSTIC_CONTEXT if args.diagnostic_512 else CONTEXT
     name = args.model
     if args.question is not None:
@@ -339,7 +354,7 @@ def main(argv=None):
         try:
             for index in indices:
                 question = QUESTIONS[index - 1]
-                row = dict(context=context, index=index, question=question, tokenizer={}, generation={},
+                row = dict(model="Qwen3-" + name, sha256=digest, context=context, index=index, question=question, tokenizer={}, generation={},
                            **diagnostic)
                 try:
                     start = time.monotonic_ns()
@@ -353,7 +368,7 @@ def main(argv=None):
                         "--seed", "42", "--temp", "0", "--no-warmup", "--no-kv-offload",
                         "--no-op-offload", "--no-context-shift", "--no-conversation",
                         "--no-display-prompt", "--simple-io", "--perf",
-                        *(["--no-repack"] if args.diagnostic_no_repack else []),
+                        *(["--no-repack"] if args.diagnostic_no_repack or args.benchmark_no_repack else []),
                     ], base, row["generation"], context)
                 except (RuntimeError, ValueError, OSError) as exc:
                     row["stop"] = str(exc)
