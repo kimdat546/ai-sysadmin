@@ -1,0 +1,36 @@
+{"action":"trace-smoke","exit":0,"ms":2005,"first_output_ms":1303,"sampled_peak_mib":1347.5}
+{"tokens":7,"ids_match":true,"frame_sha256":"e139554bb86c2214f2d17766835dbca20fb08891882b26e798f4733b56a42a05"}
+{"smoke_roles":0,"response":"I'm going to ask you a question","exact_ok":false}
+{"action":"trace-smoke","exit":0,"ms":2406,"first_output_ms":1754,"sampled_peak_mib":1348.3}
+{"tokens":19,"ids_match":true,"frame_sha256":"dade730108621811ba8fc075102bdc0ec0b0fe07a0bf6387e8ad2d4fa9e1fd9c"}
+{"smoke_roles":1,"response":"Okay, let's see. The user","exact_ok":false}
+{"pilot":1,"tokens":219,"no_bos_equal":true,"literal_tokens":241}
+{"pilot":2,"tokens":211,"no_bos_equal":true,"literal_tokens":233}
+{"pilot":3,"tokens":222,"no_bos_equal":true,"literal_tokens":244}
+{"pilot":4,"tokens":282,"no_bos_equal":true,"literal_tokens":304}
+{"pilot":5,"tokens":221,"no_bos_equal":true,"literal_tokens":243}
+{"pilot":6,"tokens":157,"no_bos_equal":true,"literal_tokens":179}
+{"action":"trace-answer","exit":0,"ms":14943,"first_output_ms":14291,"sampled_peak_mib":1520.4}
+{"tokens":213,"ids_match":true,"frame_sha256":"777827538e82fb3a935c3e2ce821ee712d009b2dc666514ca87351624fb8c81e"}
+{"group":"original","index":1,"called":true,"raw":"[hd-01]","kind":"quote","reason":"unverified","source":"so-tay-ca-truc","observed":"2026-12-19T00:00:00Z","final":"Khi bàn giao ca, ghi giờ nhận ca và các việc còn mở vào sổ trực. [hd-01]"}
+{"action":"trace-answer","exit":0,"ms":14138,"first_output_ms":12986,"sampled_peak_mib":1520.4}
+{"tokens":205,"ids_match":true,"frame_sha256":"fb2bf0db9acf27a42b653214810ac4935d7e689d6dc2d2200a9826464c1fdd09"}
+{"group":"original","index":2,"called":true,"raw":"hd-05[so-tay-kho]","kind":"quote","reason":"unverified","source":"so-tay-kho","observed":"2026-12-18T00:00:00Z","final":"Dán nhãn đầu dây bằng mã tủ và số cổng ở cả hai đầu. [hd-05]"}
+{"action":"trace-answer","exit":0,"ms":14591,"first_output_ms":13939,"sampled_peak_mib":1520.4}
+{"tokens":216,"ids_match":true,"frame_sha256":"3acc2d6b3e7e38adbb75c42b263eb702c9c49d7e6a8745f38ee0109379abc1cb"}
+{"group":"original","index":3,"called":true,"raw":"[hd-01]","kind":"quote","reason":"unverified","source":"so-tay-ca-truc","observed":"2026-12-19T00:00:00Z","final":"Khi bàn giao ca, ghi giờ nhận ca và các việc còn mở vào sổ trực. [hd-01]"}
+{"group":"original","index":4,"called":false,"raw":null,"kind":"abstain","reason":"nguồn mâu thuẫn","source":null,"observed":null,"final":"Thiếu căn cứ"}
+{"group":"original","index":5,"called":false,"raw":null,"kind":"abstain","reason":"nguồn quá hạn","source":null,"observed":null,"final":"Thiếu căn cứ"}
+{"group":"original","index":6,"called":false,"raw":null,"kind":"abstain","reason":"không khớp","source":null,"observed":null,"final":"Thiếu căn cứ"}
+{"action":"trace-answer","exit":0,"ms":17346,"first_output_ms":13786,"sampled_peak_mib":1520.4}
+{"tokens":218,"ids_match":true,"frame_sha256":"7425134ed89df6dca90ac7e87ee47f61b57316fd05e9aa57e2805f0d0e994a9a"}
+{"group":"variants","index":1,"called":true,"raw":"hd-01\n[so-tay-ca-truc]\n[Khi bàn giao ca, ghi giờ nhận ca và các việc còn mở vào sổ trực.]","kind":"quote","reason":"unverified","source":"so-tay-ca-truc","observed":"2026-12-19T00:00:00Z","final":"Khi bàn giao ca, ghi giờ nhận ca và các việc còn mở vào sổ trực. [hd-01]"}
+{"action":"trace-answer","exit":0,"ms":13682,"first_output_ms":12981,"sampled_peak_mib":1520.4}
+{"tokens":206,"ids_match":true,"frame_sha256":"6c434bff4ca2465b28fb83aaf2a914ae8d6d07dceaec5c042e17885f3fb9d75b"}
+{"group":"variants","index":2,"called":true,"raw":"hd-05 [1]","kind":"quote","reason":"unverified","source":"so-tay-kho","observed":"2026-12-18T00:00:00Z","final":"Dán nhãn đầu dây bằng mã tủ và số cổng ở cả hai đầu. [hd-05]"}
+{"action":"trace-answer","exit":0,"ms":15735,"first_output_ms":13229,"sampled_peak_mib":1520.4}
+{"tokens":210,"ids_match":true,"frame_sha256":"c197486b19ea59c84bebfe3e99c4ed1f6a08ec56e96e99dd1c042e7481e63122"}
+{"group":"variants","index":3,"called":true,"raw":"[hd-02] \"Khi kiểm kê cáp, đối chiếu mã trên hai đầu dây với sơ đồ tủ.\"","kind":"quote","reason":"unverified","source":"so-tay-kho","observed":"2026-10-01T00:00:00Z","final":"Khi kiểm kê cáp, đối chiếu mã trên hai đầu dây với sơ đồ tủ. [hd-02]"}
+{"group":"variants","index":4,"called":false,"raw":null,"kind":"abstain","reason":"nguồn mâu thuẫn","source":null,"observed":null,"final":"Thiếu căn cứ"}
+{"group":"variants","index":5,"called":false,"raw":null,"kind":"abstain","reason":"nguồn quá hạn","source":null,"observed":null,"final":"Thiếu căn cứ"}
+{"group":"variants","index":6,"called":false,"raw":null,"kind":"abstain","reason":"không khớp","source":null,"observed":null,"final":"Thiếu căn cứ"}

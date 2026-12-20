@@ -104,3 +104,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 ICT · [SYS-013/014 Cloud ARM64](docs/sessions/2026-12-20-cloud-arm64.md) có 6/6 đầu ra công khai, 4/6 đúng ý, 0/6 trọn. Cần kiểm lại cách ép trích dẫn và từ chối khi mâu thuẫn hoặc quá hạn bằng quy tắc. Giữ riêng kết quả Mac. Chưa chọn model, chưa duyệt chạy thêm.
 
 - 20/12 ICT · [SYS-013/014 replay cloud](docs/sessions/2026-12-20-cloud-consult.md) còn mở. Kiểm chứng bản sửa “phải”, chạy lại test lỗi, đối chiếu ID tokenizer với completion và thử cấu hình đăng ký trước khi có quyền mới. Không đổi điểm thô, không tự bật máy.
+
+- 20/12 ICT · [SYS-013/014 thử nghiệm cloud](docs/sessions/2026-12-20-cloud-results.md) đã kiểm chứng sửa “phải”, token và callback. Còn mở. Chưa chứng minh lợi ích của model cho trích nguyên văn. Giữ đường quy tắc và ưu tiên đánh giá độc lập trước khi chọn model.

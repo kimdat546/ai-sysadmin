@@ -11,6 +11,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import signal
@@ -253,9 +254,11 @@ def worker(outer, parent, cpu, action):
         command = ["./llama-completion", "--version"]
     else:
         prompt = sys.stdin.read(8192)
-        check(action in ("smoke", "tokens", "answer") and prompt, "worker action")
-        tokenize = action == "tokens"
-        smoke = action == "smoke"
+        diagnostics = {"tokens-no-bos": "--no-bos", "tokens-literal": "--no-parse-special"}
+        tokenize = action == "tokens" or action in diagnostics
+        smoke = action in ("smoke", "trace-smoke")
+        check((tokenize or smoke or action in ("answer", "trace-answer")) and prompt,
+              "worker action")
         command = ["./llama-tokenize" if tokenize else "./llama-completion",
                    "--offline", "-m", MODEL, "-t", "1", "-tb", "1",
                    "-c", "512" if smoke else "2048", "-ngl", "0", "--device", "none",
@@ -265,8 +268,21 @@ def worker(outer, parent, cpu, action):
             "--temp", "0", "--no-repack", "--no-warmup", "--no-kv-offload",
             "--no-op-offload", "--no-context-shift", "--no-conversation",
             "--no-display-prompt", "--simple-io", "--perf"]
+        if action in diagnostics:
+            command.append(diagnostics[action])
+        if action in ("trace-smoke", "trace-answer"):
+            command.append("--verbose-prompt")
     os.execve(command[0], command, {"LD_LIBRARY_PATH": str(Path.cwd()), "HOME": "/nonexistent",
                                   "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"})
+
+
+def prompt_ids(stderr):
+    # b13545 --verbose-prompt. Never export raw stderr or guess missing IDs.
+    header = re.search(rb"number of tokens in prompt = (\d+)", stderr)
+    check(header, "missing prompt count")
+    ids = [int(n) for n in re.findall(rb"(\d+) -> '", stderr[header.end():])]
+    check(len(ids) == int(header[1]) > 0, "incomplete prompt IDs")
+    return ids
 
 
 def monitor(proc, start, action):
@@ -312,9 +328,12 @@ def monitor(proc, start, action):
                        b"invalid argument", b"illegal instruction", b"failed to load model"):
             check(marker not in err, marker.decode())
         raise RuntimeError("worker failed")
-    if action in ("smoke", "tokens", "answer"):
+    if action not in ("probe", "version"):
         check(peak > 0, "missing RSS")
-    return out.decode().strip().removesuffix("[end of text]").strip()
+    text = out.decode().strip().removesuffix("[end of text]").strip()
+    if action in ("trace-smoke", "trace-answer"):
+        return text, prompt_ids(err)
+    return text
 
 
 def run(cpu, action, prompt=""):
@@ -352,8 +371,7 @@ def public_frames(raw):
     return json.loads(raw)
 
 
-def main():
-    frames = public_frames(sys.stdin.buffer.read(8192))
+def prepare():
     cpu = preflight()
     check(run(cpu, "probe") == "isolated", "probe")
     report(private_net="lo", seccomp=2, no_new_privs=True, cpu=cpu)
@@ -363,6 +381,12 @@ def main():
           MODEL, 1282439584, GGUF)
     os.chmod(MODEL, 0o400)
     check(preflight() == cpu, "guest changed")
+    return cpu
+
+
+def main():
+    frames = public_frames(sys.stdin.buffer.read(8192))
+    cpu = prepare()
     smoke = run(cpu, "smoke", "Public smoke test. Say OK.")
     check(smoke, "empty smoke")
     report(smoke=smoke)
@@ -374,13 +398,17 @@ def main():
     report(completed=len(frames), memory_kib=memory())
 
 
+def locked(job):
+    with open("/tmp/arm64-public-smoke.lock", "a", opener=lambda p, f:
+              os.open(p, f | os.O_NOFOLLOW, 0o600)) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        job()
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["worker"]:
         worker(*sys.argv[2:])
     elif sys.argv[1:] == ["--smoke"]:
-        with open("/tmp/arm64-public-smoke.lock", "a", opener=lambda p, f:
-                  os.open(p, f | os.O_NOFOLLOW, 0o600)) as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            main()
+        locked(main)
     else:
         raise SystemExit("explicit --smoke required")

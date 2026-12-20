@@ -86,11 +86,11 @@ TOPIC_PATTERNS = {
     ),
     "kiem ke cap": (
         PROCEDURE,
-        r"(?:khi )?{topic},? (?:can )?doi chieu (?:gi|voi gi|ma voi gi)",
+        r"(?:khi )?{topic},? (?:(?:can|phai) )?doi chieu (?:gi|voi gi|ma voi gi)",
     ),
     "luu so truc": (
         r"(?:thoi han )?{topic}(?: (?:la )?(?:bao lau|bao nhieu ngay|may ngay))?",
-        r"so truc (?:can )?luu (?:bao lau|bao nhieu ngay|may ngay)",
+        r"so truc (?:(?:can|phai) )?luu (?:bao lau|bao nhieu ngay|may ngay)",
     ),
 }
 

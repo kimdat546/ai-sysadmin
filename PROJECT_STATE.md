@@ -205,3 +205,7 @@ Từ ce8982e trên feat/e480-pilot. [Handoff cloud và bằng chứng](docs/sess
 ## 20/12 ICT · SYS-013/014 đối chiếu replay cloud
 
 Từ d719465, [đăng ký trước](evaluations/2026-12-20-cloud-plan.md) tại 2f5fe64. [Handoff](docs/sessions/2026-12-20-cloud-consult.md). Điểm thô 4/6 đúng ý, 0/6 trọn, giữ nguyên. Replay qua consult có 0 phản hồi model được nhận, 3 trích dự phòng và 3 từ chối trước gọi. Hai template khớp 12 khung mỗi bản. Test biến thể lỗi trước suy luận, chưa có điểm mới. Bản sửa nhận dạng “phải” và thử nghiệm chưa chạy lại nằm trong cây làm việc. Máy stopped 21:28:30, TTL paused, ước phí tích lũy 0,0717 USD. Hết quyền resume của lượt này.
+
+## 20/12 ICT · SYS-013/014 kết quả thử nghiệm đã đăng ký
+
+Từ dfa8401, ghi hash trước đo tại f329209. [Bằng chứng và handoff](docs/sessions/2026-12-20-cloud-results.md). Mã cũ tái hiện cả hai lỗi “phải”, bản sửa đạt 93 test liên quan trên ARM64. Khớp ID 8/8 lần sinh, đúng OK 0/2. Cả hai nhóm đều có 3 lần trích dự phòng và 3 lần từ chối trước gọi. Ứng dụng đúng 12/12 trên fixture, model được nhận trực tiếp 0/6 lần gọi. Chưa chọn model. Đã xác nhận stopped 21:36:56, TTL paused, ước cộng dồn 0,1076 USD.
