@@ -1,0 +1,310 @@
+"""Offline, fixed-price call simulation. No prompts, provider clients or credentials."""
+from collections import Counter
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import timedelta
+from enum import Enum
+from types import MappingProxyType
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from app import drill
+from app.contracts import Amount, Slug, Strict, UtcTimestamp
+
+
+# A model identity is not a grant to use any particular channel.
+MODELS = MappingProxyType({"demo": "synthetic-model", "lookup": "deterministic"})
+CHANNELS = MappingProxyType({"fixture-api": "api", "local-quote": "local",
+                             "subscription": "subscription"})
+
+
+class Offer(drill.Route):
+    source_ref: Slug
+    allowed: bool = False
+    expires: UtcTimestamp
+
+    @model_validator(mode="after")
+    def check_offer(self):
+        if self.model not in MODELS:
+            raise ValueError("unknown model")
+        # A subscription is observable only. It never supplies an API allowance.
+        if self.provider == "subscription":
+            if self.allowed:
+                raise ValueError("subscription has no adapter")
+        else:
+            bound = drill.OFFERS[self.provider]
+            if (self.model != bound.model
+                    or self.cost_per_call_microusd not in (None, bound.cost_per_call_microusd)
+                    or (self.remaining_calls is not None and self.remaining_calls > bound.remaining_calls)):
+                raise ValueError("offer exceeds fixture authority")
+        return self
+
+
+class Period(Strict):
+    id: Slug
+    source: Literal["fixture"]
+    start: UtcTimestamp
+    end: UtcTimestamp
+    observed_at: UtcTimestamp
+    budget_microusd: Amount = 0
+    offers: tuple[Offer, ...] = Field(min_length=1, max_length=3)
+
+    @model_validator(mode="after")
+    def check_period(self):
+        if not self.start <= self.observed_at < self.end:
+            raise ValueError("invalid period")
+        if len({o.provider for o in self.offers}) != len(self.offers):
+            raise ValueError("duplicate quota pool")
+        if any(o.expires <= self.observed_at for o in self.offers):
+            raise ValueError("invalid expiry")
+        return self
+
+
+class Result(Enum):
+    USED = "used"          # One call at the registered fixed price.
+    UNUSED = "unused"      # Explicit confirmation of zero cost AND zero quota use.
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class Attempt:
+    key: str
+    scope: str
+    period: str
+    provider: str
+    model: str
+    estimate_microusd: int
+
+
+def simulate(attempt: Attempt) -> Result:
+    """A fake completion receipt only. The gateway never invokes a model."""
+    return Result.USED
+
+
+@contextmanager
+def _transaction(db, *, write=True):
+    if db.in_transaction:
+        raise ValueError("requires an idle connection")
+    db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+    try:
+        yield
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
+
+
+def initialize(db):
+    """Create a dedicated simulation ledger. Never initialize over older history."""
+    with _transaction(db):
+        if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table'").fetchone():
+            raise ValueError("requires an empty gateway database")
+        db.execute("CREATE TABLE periods (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT")
+        db.execute("""CREATE TABLE attempts (
+            request TEXT NOT NULL, scope TEXT NOT NULL, period TEXT NOT NULL,
+            provider TEXT NOT NULL, model TEXT NOT NULL, estimate INTEGER NOT NULL CHECK(estimate>=0),
+            state TEXT NOT NULL CHECK(state IN ('reserved','unknown','used','unused')),
+            PRIMARY KEY(request,provider)) STRICT""")
+        db.execute("""CREATE UNIQUE INDEX one_charge ON attempts(request)
+                      WHERE state != 'unused'""")
+
+
+def _period(db, now=None):
+    period = None
+    for key, data in db.execute("SELECT id,data FROM periods ORDER BY rowid DESC"):
+        period = Period.model_validate_json(data)
+        if key != period.id:
+            raise ValueError("inconsistent period")
+        if now is None or period.start <= now:
+            break
+    return period
+
+
+def register(db, period: Period):
+    """Trusted fixture setup only. Requests cannot replace a price or reset a period."""
+    period = Period.model_validate(period.model_dump())
+    with _transaction(db):
+        last = _period(db)
+        if last and period.start < last.end:
+            raise ValueError("overlapping period")
+        db.execute("INSERT INTO periods VALUES (?,?)", (period.id, period.model_dump_json()))
+
+
+def _usage(db, period):
+    used, held = Counter(), Counter()
+    spent = reserved = 0
+    offers = {o.provider: o for o in period.offers}
+    for provider, model, price, state in db.execute(
+            "SELECT provider,model,estimate,state FROM attempts WHERE period=?", (period.id,)):
+        offer = offers.get(provider)
+        if (not offer or not offer.allowed or not offer.available or offer.model != model
+                or offer.cost_per_call_microusd != price or offer.remaining_calls is None):
+            raise ValueError("invalid gateway ledger")
+        if state == "used":
+            used[provider] += 1
+            spent += price
+        elif state in ("reserved", "unknown"):
+            held[provider] += 1
+            reserved += price
+        if used[provider] + held[provider] > offer.remaining_calls:
+            raise ValueError("quota exceeded")
+    if spent + reserved > period.budget_microusd:
+        raise ValueError("budget exceeded")
+    return used, held, spent, reserved
+
+
+def statement(db, now):
+    """Read simulation balances for the period at now. Inactive limits are unavailable."""
+    now = drill.UTC.validate_python(now)
+    with _transaction(db, write=False):
+        period = _period(db, now)
+        if not period:
+            raise ValueError("missing period")
+        used, held, spent, reserved = _usage(db, period)
+        active = period.observed_at <= now < period.end
+        rows = []
+        for offer in period.offers:
+            key = offer.provider
+            fresh = active and now < offer.expires
+            remaining = offer.remaining_calls
+            rows.append(dict(provider=key, channel=CHANNELS[key], model=offer.model,
+                             model_kind=MODELS[offer.model],
+                             source_ref=offer.source_ref, expires=offer.expires.isoformat(),
+                             allowed=fresh and offer.allowed, available=fresh and offer.available,
+                             fresh=fresh,
+                             cost_per_call_microusd=offer.cost_per_call_microusd if fresh else None,
+                             used_calls=used[key], held_calls=held[key],
+                             remaining_calls=(remaining - used[key] - held[key]
+                                              if fresh and remaining is not None else None)))
+        return dict(mode="fixture", live=False, billing_verified=False, period=period.id,
+                    start=period.start.isoformat(), end=period.end.isoformat(),
+                    observed_at=period.observed_at.isoformat(), as_of=now.isoformat(),
+                    budget_microusd=period.budget_microusd, used_microusd=spent,
+                    held_microusd=reserved, remaining_microusd=(
+                        period.budget_microusd - spent - reserved if active else None), offers=rows)
+
+
+def _select(db, task, approval, now, *, exclude=()):
+    if not drill.approved(task, approval, now):
+        return "denied", None
+    if not exclude:
+        previous = _previous(db, task)
+        if previous:
+            return previous
+    if not drill.placed(task, now):
+        return "unplaced", None
+    period = _period(db, now)
+    if not period or not period.observed_at <= now < period.end:
+        return "inactive", None
+    used, held, spent, reserved = _usage(db, period)
+    offers = {o.provider: o for o in period.offers}
+    eligible = []
+    for route in task.routes:
+        key = route.provider
+        offer = offers.get(key)
+        if (key in exclude or not offer or not offer.allowed or not offer.available
+                or now >= offer.expires or offer.cost_per_call_microusd is None
+                or offer.remaining_calls is None or used[key] + held[key] >= offer.remaining_calls):
+            continue
+        eligible.append(route)
+    if eligible:
+        narrowed = task.model_copy(update={"routes": tuple(eligible)})
+        route = drill.route_for(narrowed, period.budget_microusd, approval.limit_microusd,
+                                spent + reserved, used + held)
+        if route:
+            return "eligible", Attempt(task.key, task.scope(), period.id, route.provider,
+                                       route.model, route.cost_per_call_microusd)
+    return "no_route", None
+
+
+def _previous(db, task):
+    prior = db.execute("""SELECT scope,period,provider,model,estimate,state FROM attempts
+                          WHERE request=? ORDER BY rowid DESC LIMIT 1""", (task.key,)).fetchone()
+    if prior is None:
+        return None
+    if prior[0] != task.scope():
+        return "conflict", None
+    return prior[-1], Attempt(task.key, *prior[:-1])
+
+
+def _reserve(db, attempt):
+    db.execute("INSERT INTO attempts VALUES (?,?,?,?,?,?,'reserved')",
+               (attempt.key, attempt.scope, attempt.period, attempt.provider,
+                attempt.model, attempt.estimate_microusd))
+
+
+def _transition(db, attempt, before, after):
+    changed = db.execute("""UPDATE attempts SET state=? WHERE request=? AND scope=? AND period=?
+                            AND provider=? AND model=? AND estimate=? AND state=?""",
+                         (after, attempt.key, attempt.scope, attempt.period, attempt.provider,
+                          attempt.model, attempt.estimate_microusd, before))
+    if changed.rowcount != 1:
+        raise ValueError("unmatched gateway receipt")
+
+
+def reconcile(db, attempt: Attempt, result: Result):
+    """Trusted synthetic evidence for the exact ambiguous attempt. Never redispatch."""
+    if result is not Result.USED and result is not Result.UNUSED:
+        raise ValueError("final receipt required")
+    with _transaction(db):
+        row = db.execute("""SELECT scope,period,model,estimate,state FROM attempts
+                            WHERE request=? AND provider=?""",
+                         (attempt.key, attempt.provider)).fetchone()
+        if row and tuple(row) == (attempt.scope, attempt.period, attempt.model,
+                                 attempt.estimate_microusd, result.value):
+            return
+        _transition(db, attempt, "unknown", result.value)
+
+
+def _reply(outcome, attempt):
+    return dict(mode="fixture", live=False, billing_verified=False,
+                outcome=outcome, attempt=attempt)
+
+
+def _validate(task, approval):
+    # model_copy(update=...) bypasses Pydantic validation, including nested fields.
+    return (drill.Task.model_validate(task.model_dump()),
+            drill.MockApproval.model_validate(approval.model_dump()))
+
+
+def estimate(db, task: drill.Task, approval: drill.MockApproval, now):
+    """Read-only preview. Dispatch always rechecks under the write lock."""
+    task, approval = _validate(task, approval)
+    with _transaction(db, write=False):
+        return _reply(*_select(db, task, approval, drill.UTC.validate_python(now)))
+
+
+def execute(db, task: drill.Task, approval: drill.MockApproval, clock, *, adapter=simulate):
+    """Use a trusted fixture clock and fake receipt adapter. Never hold a lock over a call."""
+    task, approval = _validate(task, approval)
+    with _transaction(db):
+        start = drill.UTC.validate_python(clock())
+        status, attempt = _select(db, task, approval, start)
+        if status != "eligible":
+            return _reply(status, attempt)
+        _reserve(db, attempt)
+
+    tried = set()
+    while True:
+        tried.add(attempt.provider)
+        try:
+            result = adapter(attempt)
+        except Exception:
+            result = Result.UNKNOWN
+        if type(result) is not Result:
+            result = Result.UNKNOWN
+        with _transaction(db):
+            _transition(db, attempt, "reserved", result.value)
+            if result is not Result.UNUSED:
+                return _reply(result.value, attempt)
+            # Only authoritative non-use permits a new call. Release and hold atomically.
+            now = drill.UTC.validate_python(clock())
+            if now < start or now - start >= timedelta(seconds=5):
+                return _reply("unused", attempt)
+            _, fallback = _select(db, task, approval, now, exclude=tried)
+            if not fallback or fallback.period != attempt.period:
+                return _reply("unused", attempt)
+            _reserve(db, fallback)
+            attempt = fallback

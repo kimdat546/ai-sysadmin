@@ -115,6 +115,18 @@ def route_for(task, limit, per_call, spent, counts):
     return None
 
 
+def approved(task: Task, approval: MockApproval, now):
+    return (approval.scope == task.scope() and approval.issued <= now < approval.expires
+            and approval.expires - approval.issued <= timedelta(minutes=5))
+
+
+def placed(task: Task, now):
+    job = task.placement.job
+    return (job.max_cost_microunits == 0 and job.max_cost_currency == "USD"
+            and all(n.source == "fixture" for n in task.placement.nodes)
+            and schedule(task.placement, now)["selected"] == task.target)
+
+
 def execute(db, task: Task, approval: MockApproval, clock, *, budget_microusd=0):
     """Caller supplies trusted simulation clock, isolated database and cumulative cap."""
     if type(budget_microusd) is not int or not 0 <= budget_microusd < 2**63:
@@ -132,17 +144,12 @@ def execute(db, task: Task, approval: MockApproval, clock, *, budget_microusd=0)
                        (task.key, scope, start.isoformat(), outcome))
             return dict(mode="fixture", live=False, outcome=outcome, answer=answer)
 
-        if (approval.scope != scope or not approval.issued <= start < approval.expires
-                or approval.expires - approval.issued > timedelta(minutes=5)):
+        if not approved(task, approval, start):
             return finish("denied")
         prior = db.execute("SELECT scope FROM receipts WHERE id=?", (task.key,)).fetchone()
         if prior:
             return finish("duplicate" if prior[0] == scope else "conflict")
-        placement = schedule(task.placement, start)
-        job = task.placement.job
-        if (placement["selected"] != task.target or job.max_cost_microunits != 0
-                or job.max_cost_currency != "USD"
-                or any(n.source != "fixture" for n in task.placement.nodes)):
+        if not placed(task, start):
             return finish("unplaced")
         route = route_for(task, budget_microusd, approval.limit_microusd, spent, counts)
         if not route:
