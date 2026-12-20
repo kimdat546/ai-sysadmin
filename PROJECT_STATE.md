@@ -1,9 +1,11 @@
 # Project state
-## Hiện hành 20/12/2026 ICT · Rà SYS-015/017/018/020
+## Hiện hành 20/12/2026 ICT · SYS-017/020 phục hồi gateway chỉ đọc
 
-Trên feat/e480-pilot, mã đến a78b8d4, rà tiếp từ 337310c. V0.1 đạt kỹ thuật offline. **V0.7 và V1.0 chưa đạt.** [31 ca sự cố](evaluations/2026-12-20-incident-review.md) đã đối chiếu tĩnh, vẫn là ca phát triển theo [phiếu SYS-018](docs/TRAINING.md). [Ma trận nghiệm thu](evaluations/README.md) tách phục hồi cùng sổ sau crash khỏi [rủi ro thiếu giao dịch trên bản sao](docs/OPERATIONS.md#gateway-khi-bản-sao-có-thể-thiếu-giao-dịch). Chưa có hồi quy toàn repo sau thay đổi gateway.
+Trên feat/e480-pilot từ 976b5dd, mã và test tại fc2a1f6. [Handoff hiện hành](docs/sessions/2026-12-20-gateway-restore.md). 419 test chọn lọc đạt trong VM ARM64, gồm 21 ca mới kiểm [bản sao gateway](docs/OPERATIONS.md#gateway-khi-bản-sao-có-thể-thiếu-giao-dịch). `open_restore` chỉ cho đọc. SQLite mở trực tiếp không có bảo vệ này. Cần căn cứ độc lập về giao dịch và kiểm soát mọi nguồn ghi trước khi dùng lại quỹ.
 
-[Handoff hiện hành](docs/sessions/2026-12-20-evidence-review.md). [CLI phiên gateway](docs/sessions/2026-12-20-gateway-recovery.md#L29) ghi nhận sandbox đã dừng. Chủ cho biết đợt tính phí đã chốt. Không bật lại. Phạm vi hiện tại chỉ đọc và biên tập cục bộ. Các mốc, quyền và việc tiếp theo bên dưới là lịch sử.
+Chủ thay hạn cũ lúc 22:41 ICT, tối đa một ngày cho một sandbox. Lượt 15 phút đã kết thúc. CLI xác nhận stopped lúc 22:47:33 và TTL tạm ngừng lúc 22:47:36. Tính cả kiểm TTL là 202 giây, ước 0,0314 USD, cộng dồn 1.419 giây, ước 0,2207 USD. Chưa đối soát hóa đơn. Mac chỉ biên tập và điều phối, test chỉ trong Docker Sandbox.
+
+V0.1 đạt kỹ thuật offline. **V0.7 và V1.0 chưa đạt.** [31 ca sự cố](evaluations/2026-12-20-incident-review.md) vẫn là ca phát triển theo [phiếu SYS-018](docs/TRAINING.md). [Ma trận nghiệm thu](evaluations/README.md) còn thiếu hồi quy toàn repo sau thay đổi gateway và phục hồi hệ thống. Các mốc, quyền và việc tiếp theo bên dưới là lịch sử.
 
 ## Lịch sử từ 19/12 · Trạng thái và bằng chứng
 - Chủ sở hữu đã tạo kimdat546/ai-sysadmin; connector đọc metadata xác nhận repo trống, có quyền push; commit README đầu tiên f9276a2ac2089e221d0b763a3bbbd8b643251d71. Bộ hồ sơ bootstrap đã được commit vào main tại 24fa73a05628b2cf249e038b5ed58c3fbcdffbfc. Đã đọc lại thành công đủ 17 tài liệu từ main qua GitHub connector (TRAINING.md thành công ở lần đọc lại). Phiên INIT mới ngày 2026-12-18 đã đọc đủ 17/17 tài liệu tại HEAD b1095dda0c20c265338bed8e278f038c24078e94, xác minh 3 commit và không có PR mở lúc bắt đầu. Khôi phục được mục tiêu, quyết định, giai đoạn, blocker và việc kế tiếp từ GitHub. SYS-000 đạt kiểm thử phục hồi chức năng; chưa kiểm thử trong môi trường cách ly tuyệt đối khỏi context của Project hoặc trên nhà cung cấp AI khác.

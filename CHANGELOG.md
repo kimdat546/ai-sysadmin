@@ -207,3 +207,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · [Rà SYS-018/020](docs/sessions/2026-12-20-release-review.md) thêm [phiếu đối chiếu trước train](docs/TRAINING.md) và cập nhật [ma trận nghiệm thu](evaluations/README.md) theo phạm vi kiểm thử và phục hồi thực tế. Chỉ sửa tài liệu, không chạy lại test hay model.
 
 - 20/12 ICT · [Rà SYS-015/017/020](docs/sessions/2026-12-20-evidence-review.md) đối chiếu nguồn từng ca sự cố, bổ sung cách xử lý bản sao gateway có thể thiếu giao dịch và sửa nguồn xác nhận trạng thái sandbox. Giữ nguyên mã và nhãn.
+
+- 20/12 ICT · [SYS-017/020](docs/sessions/2026-12-20-gateway-restore.md) thêm `open_restore` chỉ đọc cho bản sao gateway mô phỏng. 419 test chọn lọc đạt trên ARM64, gồm 21 ca mới. Giữ nguyên quy tắc giá, ngân sách và quota.
