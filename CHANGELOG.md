@@ -191,3 +191,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · [SYS-015](docs/sessions/2026-12-20-incidents.md) bổ sung PSI full, xung đột, thiếu cảm biến, chứng cứ và hướng dẫn chỉ đọc qua monitor, placement, capacity và consult. 31/31 ca giả lập khớp, 256 test liên quan đạt.
 
 - 20/12 ICT · [SYS-015/016](docs/sessions/2026-12-20-incidents.md) dùng chung chẩn đoán cho câu hỏi sự cố và chọn máy, phân biệt giả thuyết với số đo, chặn nguồn trộn lẫn, ẩn quyền và giá quá hạn. 880 test đạt.
+
+- 20/12 ICT · [SYS-013/014](docs/sessions/2026-12-20-cloud-arm64.md) thêm runner sbx shell Linux ARM64 riêng và 10 test đã chạy trong microVM. Kiểm tra cgroup, digest, worker một CPU, namespace mạng, seccomp, rlimit, giám sát và thu hồi. Smoke Qwen3-1.7B sinh được văn bản. Sáu câu công khai đạt trọn 0/6. Không sửa runner local.

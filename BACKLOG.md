@@ -100,3 +100,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 ICT · [SYS-014](docs/sessions/2026-12-20-consult-capacity.md) đã kiểm CLI tiếng Việt trên capacity offline, gồm nguồn, quyền, giá, quota và từ chối. Còn thiếu đánh giá ngôn ngữ độc lập và benchmark SYS-013.
 
 - 20/12 ICT · [SYS-015/016](docs/sessions/2026-12-20-incidents.md) chốt 31 ca công khai giả lập theo đặc tả. Baseline 130ae2a khớp 23/31, thiếu 8 nhãn.
+
+- 20/12 ICT · [SYS-013/014 Cloud ARM64](docs/sessions/2026-12-20-cloud-arm64.md) có 6/6 đầu ra công khai, 4/6 đúng ý, 0/6 trọn. Cần kiểm lại cách ép trích dẫn và từ chối khi mâu thuẫn hoặc quá hạn bằng quy tắc. Giữ riêng kết quả Mac. Chưa chọn model, chưa duyệt chạy thêm.

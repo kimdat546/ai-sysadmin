@@ -197,3 +197,7 @@ Từ c881541 trên feat/e480-pilot. [Handoff và kết quả](docs/sessions/2026
 ## 20/12 ICT · SYS-015/016 offline
 
 Từ 130ae2a qua 738f438 và e883015. [Handoff và ngưỡng](docs/sessions/2026-12-20-incidents.md). Consult trả bằng chứng và hướng dẫn chỉ đọc khi hỏi sự cố hoặc mô phỏng chọn máy. Kiểm fallback, đồng hạng, thiếu quyền, dữ liệu cũ và mâu thuẫn. 880 test đạt, 31/31 ca giả lập khớp trọn. Chưa có nhãn lịch sử độc lập và chính sách từng máy được duyệt. Chưa nghiệm thu live.
+
+## 20/12 ICT · SYS-013/014 Docker Cloud ARM64
+
+Từ ce8982e trên feat/e480-pilot. [Handoff cloud và bằng chứng](docs/sessions/2026-12-20-cloud-arm64.md). Đã kiểm tra riêng trần microVM và giới hạn worker, 10/10 test đạt trong shell. Qwen3-1.7B Q4_K_M sinh được văn bản ở smoke và cả sáu câu công khai, đúng ý 4/6, đạt trọn 0/6. Giữ nguyên kết quả Mac, không mở đề kín. Xác nhận stopped 21:19:40, TTL tạm ngừng. Ước phí compute cộng dồn 0,0552 USD, chưa đối soát. Không tự resume. Chưa nghiệm thu hoặc mở quyền Infrastructure.
