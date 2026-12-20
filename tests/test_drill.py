@@ -112,3 +112,11 @@ def test_two_clients_one_budget(tmp_path):
         assert sorted(pool.map(try_once, ["first", "second"])) == ["no_route", "recorded"]
     with closing(sqlite3.connect(path)) as conn:
         assert conn.execute("SELECT sum(cost) FROM receipts").fetchone() == (3,)
+
+
+@pytest.mark.parametrize("change", [{"model": "different"}, {"cost_per_call_microusd": 0},
+                                    {"remaining_calls": 3}])
+def test_offer_cannot_be_repriced(db, change):
+    job = task(placement=REQ.model_copy(update={"privacy": "public"}),
+               routes=(API.model_copy(update=change),))
+    assert run(db, job) == "no_route"

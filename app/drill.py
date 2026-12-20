@@ -3,6 +3,7 @@ import json
 import sqlite3
 from datetime import timedelta
 from hashlib import sha256
+from types import MappingProxyType
 from typing import Literal
 
 from pydantic import Field, TypeAdapter
@@ -21,6 +22,16 @@ class Route(Strict):
     available: bool
     cost_per_call_microusd: Amount | None
     remaining_calls: Amount | None
+
+
+# Only these two synthetic offers exist. Caller hints can narrow but never
+# increase quota or reduce prices. One database represents one quota period.
+OFFERS = MappingProxyType({
+    "fixture-api": Route(provider="fixture-api", model="demo", available=True,
+                         cost_per_call_microusd=3, remaining_calls=2),
+    "local-quote": Route(provider="local-quote", model="lookup", available=True,
+                         cost_per_call_microusd=0, remaining_calls=2),
+})
 
 
 class Task(Strict):
@@ -57,13 +68,14 @@ def initialize(db: sqlite3.Connection):
 def route_for(db, task, limit, per_call):
     spent, = db.execute("SELECT coalesce(sum(cost),0) FROM receipts").fetchone()
     for route in task.routes:
-        if route.provider == "subscription" or not route.available:
+        offer = OFFERS.get(route.provider)
+        if not offer or not offer.available or not route.available or offer.model != route.model:
+            continue
+        if route.cost_per_call_microusd != offer.cost_per_call_microusd:
             continue
         if route.provider == "fixture-api" and task.placement.privacy != "public":
             continue
-        if route.provider == "local-quote" and route.cost_per_call_microusd != 0:
-            continue
-        if route.remaining_calls is None or route.cost_per_call_microusd is None:
+        if route.remaining_calls is None or route.remaining_calls > offer.remaining_calls:
             continue
         if route.cost_per_call_microusd > per_call:
             continue
@@ -114,7 +126,7 @@ def execute(db, task: Task, approval: MockApproval, clock, *, budget_microusd=0)
                     route.cost_per_call_microusd, answer.id, start.isoformat()))
         end = UTC.validate_python(clock())
         if (end < start or end >= approval.expires or end - start >= timedelta(seconds=5)
-                or schedule(task.placement, end)['selected'] != task.target):
+                or schedule(task.placement, end)["selected"] != task.target):
             db.execute("ROLLBACK TO result")
             return finish("timeout")
         return finish("recorded", answer.text)
