@@ -20,7 +20,7 @@ DONE ở V0.1 chỉ ghi nhận nghiệm thu kỹ thuật offline theo ủy quy�
 | SYS-015 | Incident engine | rule baseline and labeled fixture metrics | IN PROGRESS |
 | SYS-016 | Scheduler | dry-run placement and deny tests | IN PROGRESS |
 | SYS-017 | Gateway | provider adapter and budget tests | TODO |
-| SYS-018 | Dataset & training | rights, splits, verified labels, registry | TODO |
+| SYS-018 | Dataset & training | rights, splits, verified labels, registry | IN PROGRESS |
 | SYS-019 | Controlled executor | approval, allowlist, TTL, idempotence, audit | TODO |
 | SYS-020 | V1.0 release | E2E, restore/rollback, docs and owner signoff | TODO |
 | SYS-021 | Resource Matching và Simulation Mode | CLI tiếng Việt giải thích RAM, thời lượng, quyền, nguồn, độ mới và phí phát sinh, từ chối khi thiếu bằng chứng | DONE — Đạt với mặc định mô phỏng, loại khi thiếu tiền tệ ([ma trận](evaluations/2026-12-19-v01-review.md)) |
@@ -87,3 +87,4 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 · [SYS-015/016](docs/sessions/2026-12-20-offline.md) có baseline và mô phỏng offline, 18 test đạt, chờ review.
 - 20/12 · [SYS-017/019/020](docs/sessions/2026-12-20-offline.md) diễn tập offline, 11 test đạt gồm rollback và restore. Chưa release.
 - 20/12 · [SYS-011/012](docs/sessions/2026-12-20-offline.md) đọc mẫu RAM và tài chính thủ công, 59 test offline đạt, chưa có agent hay billing live.
+- 20/12 · [SYS-018/020](docs/sessions/2026-12-20-offline.md) kiểm manifest và thẻ ứng viên offline, thử ngân sách đồng thời. 26 test đạt, chưa train.

@@ -91,3 +91,24 @@ def test_fallback_and_quota(db):
         assert run(db, task(key=key, placement=public), limit=0) == "recorded"
     assert run(db, task(key="three", placement=public), limit=0) == "no_route"
     assert db.execute("SELECT sum(cost) FROM receipts").fetchone() == (0,)
+
+
+def test_two_clients_one_budget(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    path = tmp_path / "ledger.db"
+    with closing(sqlite3.connect(path)) as conn:
+        initialize(conn)
+    barrier = Barrier(2)
+
+    def try_once(key):
+        with closing(sqlite3.connect(path)) as conn:
+            job = task(key=key, placement=REQ.model_copy(update={"privacy": "public"}), routes=(API,))
+            barrier.wait(timeout=3)
+            return run(conn, job)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(try_once, ["first", "second"])) == ["no_route", "recorded"]
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT sum(cost) FROM receipts").fetchone() == (3,)
