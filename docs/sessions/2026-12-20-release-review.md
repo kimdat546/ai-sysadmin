@@ -1,6 +1,6 @@
 # SYS-018/020 · Rà tài liệu trước huấn luyện và nghiệm thu
 
-20/12/2026 ICT, feat/e480-pilot từ 4338ff9. Tiếp [handoff phục hồi gateway](2026-12-20-gateway-recovery.md). Chỉ sửa tài liệu và commit local. Không push, không truy vấn PR hoặc dịch vụ. Chủ xác nhận sandbox đã dừng và đợt tính phí đã chốt. Không dùng ước tính cũ làm số hóa đơn hay căn cứ cho lượt mới.
+20/12/2026 ICT, feat/e480-pilot từ 4338ff9. Tiếp [handoff phục hồi gateway](2026-12-20-gateway-recovery.md). Chỉ sửa tài liệu và commit local. Không push, không truy vấn PR hoặc dịch vụ. [CLI của phiên gateway](2026-12-20-gateway-recovery.md#L29) ghi nhận `inspect` trả `stopped` lúc 22:05:49 ICT và TTL tạm dừng lúc 22:05:52. Chủ cho biết đợt tính phí đã chốt. Không dùng ước tính cũ làm số hóa đơn hay căn cứ cho lượt mới.
 
 - [Phiếu SYS-018](../TRAINING.md) đối chiếu nguồn công khai với metadata tại 9ac4c59. Đã đọc mã và test, không tạo nhãn, tập chia hoặc bằng chứng phê duyệt.
 - [Ma trận nghiệm thu](../../evaluations/README.md) đối chiếu các handoff với mã đến a78b8d4. Chưa đủ căn cứ nghiệm thu V0.7 hoặc V1.0. Không đổi ADR, quyền hay trạng thái hoàn thành.

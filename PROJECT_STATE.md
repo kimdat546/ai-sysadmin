@@ -1,9 +1,9 @@
 # Project state
-## Hiện hành 20/12/2026 ICT · Rà SYS-018 và V1.0
+## Hiện hành 20/12/2026 ICT · Rà SYS-015/017/018/020
 
-Trên feat/e480-pilot, mã đến a78b8d4, tài liệu gốc 4338ff9. V0.1 đạt kỹ thuật offline. **V0.7 và V1.0 chưa đạt.** [Phiếu rà SYS-018](docs/TRAINING.md) phân biệt dữ liệu đã dùng phát triển với test độc lập. [Ma trận nghiệm thu](evaluations/README.md) đã tính đến đối soát gateway sau crash trên fixture. Chưa có hồi quy toàn repo sau thay đổi gateway.
+Trên feat/e480-pilot, mã đến a78b8d4, rà tiếp từ 337310c. V0.1 đạt kỹ thuật offline. **V0.7 và V1.0 chưa đạt.** [31 ca sự cố](evaluations/2026-12-20-incident-review.md) đã đối chiếu tĩnh, vẫn là ca phát triển theo [phiếu SYS-018](docs/TRAINING.md). [Ma trận nghiệm thu](evaluations/README.md) tách phục hồi cùng sổ sau crash khỏi [rủi ro thiếu giao dịch trên bản sao](docs/OPERATIONS.md#gateway-khi-bản-sao-có-thể-thiếu-giao-dịch). Chưa có hồi quy toàn repo sau thay đổi gateway.
 
-[Handoff hiện hành](docs/sessions/2026-12-20-release-review.md). Chủ xác nhận đợt tính phí đã chốt, sandbox đã dừng. Không bật lại. Phạm vi hiện tại chỉ đọc và biên tập cục bộ. Các mốc, quyền và việc tiếp theo bên dưới là lịch sử.
+[Handoff hiện hành](docs/sessions/2026-12-20-evidence-review.md). [CLI phiên gateway](docs/sessions/2026-12-20-gateway-recovery.md#L29) ghi nhận sandbox đã dừng. Chủ cho biết đợt tính phí đã chốt. Không bật lại. Phạm vi hiện tại chỉ đọc và biên tập cục bộ. Các mốc, quyền và việc tiếp theo bên dưới là lịch sử.
 
 ## Lịch sử từ 19/12 · Trạng thái và bằng chứng
 - Chủ sở hữu đã tạo kimdat546/ai-sysadmin; connector đọc metadata xác nhận repo trống, có quyền push; commit README đầu tiên f9276a2ac2089e221d0b763a3bbbd8b643251d71. Bộ hồ sơ bootstrap đã được commit vào main tại 24fa73a05628b2cf249e038b5ed58c3fbcdffbfc. Đã đọc lại thành công đủ 17 tài liệu từ main qua GitHub connector (TRAINING.md thành công ở lần đọc lại). Phiên INIT mới ngày 2026-12-18 đã đọc đủ 17/17 tài liệu tại HEAD b1095dda0c20c265338bed8e278f038c24078e94, xác minh 3 commit và không có PR mở lúc bắt đầu. Khôi phục được mục tiêu, quyết định, giai đoạn, blocker và việc kế tiếp từ GitHub. SYS-000 đạt kiểm thử phục hồi chức năng; chưa kiểm thử trong môi trường cách ly tuyệt đối khỏi context của Project hoặc trên nhà cung cấp AI khác.

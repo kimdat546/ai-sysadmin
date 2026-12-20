@@ -205,3 +205,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · [SYS-017/020](docs/sessions/2026-12-20-gateway-recovery.md) thêm tra cứu khoản giữ mọi kỳ và đối soát ngoại tuyến sau khi tiến trình thoát đột ngột. Khóa riêng chặn đối soát reserved khi worker còn chạy. 65 test gateway và drill đạt trên ARM64. Không đổi schema.
 
 - 20/12 ICT · [Rà SYS-018/020](docs/sessions/2026-12-20-release-review.md) thêm [phiếu đối chiếu trước train](docs/TRAINING.md) và cập nhật [ma trận nghiệm thu](evaluations/README.md) theo phạm vi kiểm thử và phục hồi thực tế. Chỉ sửa tài liệu, không chạy lại test hay model.
+
+- 20/12 ICT · [Rà SYS-015/017/020](docs/sessions/2026-12-20-evidence-review.md) đối chiếu nguồn từng ca sự cố, bổ sung cách xử lý bản sao gateway có thể thiếu giao dịch và sửa nguồn xác nhận trạng thái sandbox. Giữ nguyên mã và nhãn.
