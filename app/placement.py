@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import Field, TypeAdapter, model_validator
 
 from app.advisor import Count, Job, Machine, Strict, recommend
+from app.contracts import TELEMETRY_TTL, telemetry_freshness
 from app.json_input import strict_json
 from app.registry import MAX_BYTES, UtcTimestamp
 
@@ -43,7 +44,13 @@ class Request(Strict):
         return self
 
 
-def triage(node, freshness):
+def triage(node, now, *, dashboard=False):
+    """Keep the previous call signature. All telemetry uses the Machines cutoff."""
+    current = TypeAdapter(UtcTimestamp).validate_python(now)
+    return _incidents(node, telemetry_freshness(current - node.observed_at))
+
+
+def _incidents(node, freshness):
     codes = []
     if freshness == "unknown":
         codes.append("future")
@@ -65,11 +72,12 @@ def triage(node, freshness):
     return [dict(code=c, severity=RUNBOOK[c][0], check=RUNBOOK[c][1]) for c in codes]
 
 
-def schedule(request: Request, now):
+def schedule(request: Request, now, *, dashboard=False):
     now = TypeAdapter(UtcTimestamp).validate_python(now)
     result = recommend(request.nodes, request.job, now, telemetry=True)
+    result["telemetry_ttl_seconds"] = int(TELEMETRY_TTL.total_seconds())
     for node, row in zip(request.nodes, result["candidates"], strict=True):
-        row["incidents"] = triage(node, row["freshness"])
+        row["incidents"] = _incidents(node, row["freshness"])
         row["evidence"] = node.model_dump(mode="json", exclude={"cost"})
         reasons = row["reasons"]
         if row["incidents"]:

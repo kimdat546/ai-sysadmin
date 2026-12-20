@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.contracts import TELEMETRY_TTL
+from app.contracts import TELEMETRY_TTL, telemetry_freshness
 from app.json_input import strict_json
 from app.registry import Slug, UtcTimestamp, now_utc, MAX_BYTES
 
@@ -118,7 +118,7 @@ def evaluate(machine: Machine, job: Job, now: datetime, *, telemetry=False):
     if age < timedelta(0):
         reasons.append("future_observation")
         freshness = "unknown"
-    elif age > timedelta(seconds=job.max_age_seconds) or (telemetry and age >= TELEMETRY_TTL):
+    elif age > timedelta(seconds=job.max_age_seconds) or (telemetry and telemetry_freshness(age) == "stale"):
         reasons.append("stale")
         freshness = "stale"
     else:
@@ -339,8 +339,13 @@ def capacity_summary(data, job, as_of):
     receipt = CapacityReceipt.model_validate({k: data[k] for k in CapacityReceipt.model_fields if k in data})
     for index, candidate in enumerate(receipt.candidates, 1):
         age = as_of - candidate.observed_at
-        if age < timedelta(0) or (age >= TELEMETRY_TTL) != ("stale" in candidate.reasons):
-            raise ValueError("inconsistent sample time")
+        freshness = telemetry_freshness(age)
+        reasons = set(candidate.reasons)
+        if (freshness == "unknown" or (freshness == "stale") != ("stale" in reasons)
+                or "future_observation" in reasons
+                or ("status_offline" in reasons and "status_unknown" in reasons)
+                or (freshness == "stale" and not {"status_unknown", "incident"} <= reasons)):
+            raise ValueError("inconsistent sample time or status")
         if receipt.source == "live" and (
                 candidate.id != f"node-{index}" or not {"permission_unknown", "cost_unknown",
                                                       "quota_unknown", "billing_unknown"} <= set(candidate.reasons)):

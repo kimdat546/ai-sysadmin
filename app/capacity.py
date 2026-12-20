@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import Field, TypeAdapter
 
 from app import advisor, dashboard
-from app.contracts import Observation, TELEMETRY_TTL, view
+from app.contracts import Observation, TELEMETRY_TTL, telemetry_freshness, view
 from app.json_input import strict_json
 from app.monitor import Finance, financial_rows, quota_remaining
 from app.placement import RUNBOOK, Node, Request, finalize, schedule
@@ -65,7 +65,7 @@ def _node(sample, limits, source, now, index):
     if limits:
         if limits.window_end:
             window = max(0, (limits.window_end - now) // timedelta(minutes=1))
-        if now - sample.observed_at < TELEMETRY_TTL:
+        if telemetry_freshness(now - sample.observed_at) == "fresh":
             status = {"heartbeat": "online", "disconnected": "offline", "unknown": "unknown"}[limits.event]
     return (LiveNode if live else Node)(
         id=f"node-{index}" if live else sample.node, source=source, source_ref="dashboard-machines",

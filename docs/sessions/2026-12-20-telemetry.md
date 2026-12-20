@@ -40,3 +40,25 @@ Hai luồng đầu không tạo DB. Tệp SQLite tạm 12.288 byte sau lần đ�
 Tái hiện trước sửa việc hạ cost về 0 trong SQLite thử nghiệm vẫn qua integrity_check và được chấp nhận khi chạy tiếp. [Drill](../../app/drill.py) nay đối chiếu lượt thành công với giá, model, quota fixture và đúng một audit recorded theo ID, scope, giờ trước khi dùng ngân sách trong cùng giao dịch. Tám ca sai dữ liệu bị chặn trước ghi, gồm mất biên nhận, sai nguồn và audit thừa hoặc thiếu. Không chứng minh tính xác thực hoặc phát hiện được việc sửa đồng bộ cả hai bảng. [Kiểm thử](../../tests/test_drill.py) và phục hồi đạt 26 ca.
 
     TMPDIR="$PWD/.local/tmp" .venv/bin/python -B -W error -m pytest -q -p no:cacheprovider tests/test_offline_restore.py tests/test_drill.py
+
+## Kiểm cuối sau 42ef58e
+
+Dùng chung telemetry_freshness, giữ hàm triage nhận giờ UTC và cờ dashboard cũ trên cả triage lẫn schedule. Cả hai giá trị cờ tuân theo cùng TTL. Trả telemetry_ttl_seconds trong JSON để phân biệt với giới hạn tối đa riêng của job. Đọc lịch sử capacity-v1 chặn cả trường hợp lý do bị đổi thành offline khi mẫu đã hết hạn. Không sửa DB cũ.
+
+    TMPDIR="$PWD/.local/tmp" .venv/bin/python -B -W error -m pytest -q -p no:cacheprovider --tb=short
+
+825 đạt trong 8,23 giây, Python 3.12.13. git diff --check từ af0559f sạch. Đo lại bằng cùng lệnh trên mã cuối, mỗi trường hợp một lần tiến trình mới, một lần làm nóng và 50 lượt lặp.
+
+| Fixture | Wall mới ms | CPU mới ms | RSS mới MiB | Wall TB ms/lượt | CPU TB ms/lượt | RSS tiến trình lặp MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| monitor | 67,184 | 65,552 | 35,00 | 0,249 | 0,248 | 35,59 |
+| capacity | 74,240 | 72,530 | 36,19 | 0,357 | 0,357 | 36,45 |
+| capacity và SQLite | 75,439 | 73,566 | 37,28 | 0,749 | 0,656 | 37,34 |
+
+DB tạm lại tăng 45.056 byte, từ 12.288 lên 57.344. Chênh giữa hai đợt ngắn chưa đủ để kết luận cải thiện hiệu năng. Không tính overhead máy gửi mẫu.
+
+### Điểm chặn tiếp theo
+
+- SYS-011 cần xác nhận máy, phép đo tại nguồn, ngân sách tài nguyên, retention, nguồn heartbeat và disconnected độc lập. SYS-012 cần billing, giá, phạm vi quỹ, thời điểm reset, TTL và quyền đọc được xác minh. SYS-023 vẫn chờ MCP capacity.
+- SYS-015/016 cần nhãn lịch sử và ngưỡng theo máy. SYS-017/019/020 còn thiếu adapter thật có quyền, xác thực approval, ngắt tác vụ treo, cách ly, audit chống sửa, phục hồi hệ thống độc lập, review và chủ nghiệm thu. Không duyệt V0.2 hay V1.0.
+- Chỉ commit local. Không push, PR, thay đổi infrastructure, dữ liệu thật hay chính sách. Codex CLI 0.179.0 có tên gpt-6.3-astra trong danh mục cục bộ nhưng cấu hình mặc định ghi gpt-6.2-sol. Chỉ kiểm CLI với --version, không phát sinh phiên suy luận phụ hoặc đổi cấu hình.

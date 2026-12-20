@@ -16,6 +16,12 @@ Amount = Annotated[int, Field(ge=0, le=2**63 - 1)]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 
 
+def telemetry_freshness(age):
+    if age < timedelta(0):
+        return "unknown"
+    return "stale" if age >= TELEMETRY_TTL else "fresh"
+
+
 class Strict(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 

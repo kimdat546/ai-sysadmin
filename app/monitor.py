@@ -6,11 +6,13 @@ from typing import Literal
 
 from pydantic import Field, TypeAdapter
 
-from app.contracts import Context, Cost, Observation, Quota, Strict, TELEMETRY_TTL, validate_references, view
+from app.contracts import (Context, Cost, Observation, Quota, Strict, TELEMETRY_TTL,
+                           telemetry_freshness, validate_references, view)
 from app.json_input import strict_json
 from app.pulse import MemoryInput, replay
 from app.registry import MAX_BYTES, Slug, UtcTimestamp
 
+TTL = TELEMETRY_TTL  # Public name used by earlier offline adapters.
 UNKNOWN = "chưa biết"
 CATEGORY = {"fixed": "cố định", "variable": "phát sinh", "unknown": UNKNOWN}
 EXPIRY = {"expired": "hết hạn", "not_expired": "chưa hết hạn", "unknown": UNKNOWN}
@@ -87,7 +89,10 @@ def origin(row):
 def heartbeat(host, row, now):
     if row is None:
         return f"{host} — {UNKNOWN} (không có mẫu)"
-    if now - row.observed_at >= TELEMETRY_TTL:
+    freshness = telemetry_freshness(now - row.observed_at)
+    if freshness == "unknown":
+        raise ValueError("future heartbeat")
+    if freshness == "stale":
         status = "quá hạn, kết nối chưa biết"
     elif row.event == "disconnected":
         status = "mất kết nối (sự kiện mô phỏng)" if row.source == "fixture" else "mất kết nối (chưa xác minh)"
@@ -104,7 +109,7 @@ def memory_lines(batch, source, now):
             yield f"{host} — RAM {UNKNOWN} (không có mẫu trong thời gian lưu)"
             continue
         row = rows[-1]
-        value = ("quá hạn, khả dụng chưa biết" if now - row.observed_at >= TELEMETRY_TTL
+        value = ("quá hạn, khả dụng chưa biết" if telemetry_freshness(now - row.observed_at) != "fresh"
                  else f"khả dụng {row.available_mib}/{row.total_mib} MiB")
         yield f"{host} — RAM {value} ({len(rows)} mẫu, {origin(row)})"
 

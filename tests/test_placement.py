@@ -64,3 +64,18 @@ def test_expired_status_is_only_historical_evidence(status):
         assert row["status"] == "unknown" and row["evidence"]["status"] == status
         assert "status_offline" not in row["reasons"] and "stale" in row["reasons"]
         assert [item["code"] for item in row["incidents"]] == ["stale"]
+
+
+def test_direct_triage_and_stricter_job_age():
+    from app.placement import triage
+
+    data = json.loads(DATA)
+    data["job"]["max_age_seconds"] = 60
+    request = Request.model_validate_json(json.dumps(data))
+    for flag in (False, True):
+        incidents = triage(request.nodes[0], "2026-12-20T05:15:00Z", dashboard=flag)
+        assert [i["code"] for i in incidents] == ["stale"]
+        result = schedule(request, NOW, dashboard=flag)
+        assert result["telemetry_ttl_seconds"] == 900
+        assert result["candidates"][0]["incidents"] == incidents
+        assert result["decision"] == "queue"

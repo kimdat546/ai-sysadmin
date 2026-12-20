@@ -93,3 +93,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12/2026 · [SYS-023/011](docs/sessions/2026-12-20-capacity.md) đọc thành công Dashboard Machines, 24 test adapter đạt. MCP capacity và billing chưa có.
 
 - 20/12 · [SYS-011/016](docs/sessions/2026-12-20-telemetry.md) thống nhất telemetry quá hạn từ giây 900, 268 test liên quan đạt. Chưa nghiệm thu live.
+
+- 20/12 · [Kiểm cuối SYS-011/012/020](docs/sessions/2026-12-20-telemetry.md) 825 test đạt. Chờ các gate máy nguồn, quyền billing, phục hồi hệ thống và nghiệm thu.

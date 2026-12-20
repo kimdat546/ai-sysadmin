@@ -180,3 +180,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 · [SYS-011/012](docs/sessions/2026-12-20-telemetry.md) thêm RAM vào monitor, kiểm reset quota và đo CLI trên fixture, gồm tăng trưởng lịch sử SQLite tạm.
 
 - 20/12 · [SYS-017/019/020](docs/sessions/2026-12-20-telemetry.md) thử phục hồi ứng dụng, rollback retention giả lập và chặn biên nhận không khớp giá hoặc audit.
+
+- 20/12 · [Kiểm cuối](docs/sessions/2026-12-20-telemetry.md) bổ sung TTL trong kết quả placement, kiểm nhất quán khi đọc lại trạng thái quá hạn và đo lại CLI. 825 test đạt.

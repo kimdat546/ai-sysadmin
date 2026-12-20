@@ -179,3 +179,7 @@ Từ 171b36a, [handoff hiện tại](docs/sessions/2026-12-20-capacity.md). CLI 
 ## 20/12 · SYS-020 offline
 
 [Phục hồi ứng dụng và kiểm sổ mô phỏng](docs/sessions/2026-12-20-telemetry.md) sau bad0b9f. CLI, API trong tiến trình và diễn tập từ ba DB tạm đạt. Giữ mở gate live và release.
+
+## 20/12 · Chốt kiểm chứng SYS-011/012/020
+
+Từ af0559f qua 67cd6d4, bad0b9f và 42ef58e. [Handoff hiện tại và số đo](docs/sessions/2026-12-20-telemetry.md). 825 test đạt. Đã phục hồi luồng ứng dụng offline trên fixture, còn thiếu kiểm chứng máy nguồn, nhà cung cấp và hệ thống vận hành. Không phát hành.

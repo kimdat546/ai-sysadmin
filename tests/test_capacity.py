@@ -262,3 +262,15 @@ def test_disconnect_and_finance_have_distinct_expiries(tmp_path, documents, caps
         assert ("status_offline" in row["reasons"]) == (status == "offline")
         assert ("quota_stale" in row["reasons"]) == (remaining is None)
     assert len(advisor.read_history(tmp_path / "history.sqlite")) == 3
+
+
+def test_history_rejects_expired_offline_claim(tmp_path, documents):
+    assert capacity.main(command(tmp_path, documents, now="2026-12-20T06:15:00Z")) == 0
+    db = tmp_path / "history.sqlite"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        data = json.loads(conn.execute("SELECT payload FROM decisions").fetchone()[0])
+        reasons = data["candidates"][0]["reasons"]
+        reasons[reasons.index("status_unknown")] = "status_offline"
+        conn.execute("UPDATE decisions SET payload=?", (json.dumps(data),))
+    with pytest.raises(ValueError):
+        advisor.read_history(db)
