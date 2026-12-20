@@ -433,3 +433,71 @@ def test_consult_text_and_read_only_boundary(tmp_path, documents):
     for flag in ("--live-ardia", "--history"):
         rejected = subprocess.run([*command, flag, "private-marker"], capture_output=True, text=True, timeout=10)
         assert rejected.returncode == 2 and not rejected.stdout and "private-marker" not in rejected.stderr
+
+
+def test_incident_evidence_separate_sources_and_minimal_history(tmp_path, documents):
+    sample = documents[0][0]
+    sample["psi_bp"]["memory"] = [15, 1000, 100, 5, 2, 1]
+    sample.update(temp_dc=900, root_bytes=[2**30, 0], network_bps=[9087654321, 42])
+    documents[1]["limits"][0].update(event="disconnected", oom_last_15m=2)
+    command_args = command(tmp_path, documents)
+    result = cli("app.capacity", *command_args)
+    response = cli("app.consult", QUESTION, *sources(tmp_path, documents))
+    alerts = response["candidates"][0]["incidents"]
+    assert alerts == result["candidates"][0]["incidents"]
+    assert response["decision"] == "queue"
+    assert result["candidates"][0]["reasons"].count("incident") == 1
+    assert [a["code"] for a in alerts] == ["offline", "oom", "disk", "pressure"]
+    assert [a["evidence"][0]["source_ref"] for a in alerts] == [
+        "demo-rules", "demo-rules", "dashboard-machines", "dashboard-machines"]
+    assert alerts[-1]["signals"] == ["memory_psi_full", "memory_psi_60s", "temp_dc"]
+    assert [e["value"] for e in alerts[-1]["evidence"]] == [5, 2, 1, 1000, 900]
+    for item in alerts:
+        assert item["observed_at"] == "2026-12-20T06:00:00+00:00" and item["source"] == "fixture"
+        assert item["check"] in response["text"] and item["observed_at"] in response["text"]
+    assert "≥ 1000 bp" in response["text"] and "90 °C" in response["text"]
+    assert "9087654321" not in str(response) and "billed_microunits" not in str(response)
+    raw = (tmp_path / "history.sqlite").read_bytes()
+    for content in (b"psi_bp", b"temp_dc", b"demo-rules", b"oom_last_15m", b"9087654321"):
+        assert content not in raw
+    assert advisor.read_history(tmp_path / "history.sqlite")[0]["decision"] == "queue"
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_three_way_fallback_conflict_and_tie(tmp_path, documents, reverse):
+    samples, limits, _ = documents
+    samples.extend(dict(samples[0], node=name) for name in ("vps", "thinkpad-e480"))
+    limits["limits"].extend(dict(limits["limits"][0], id=name) for name in ("thinkpad-e480", "vps"))
+    if reverse:
+        samples.reverse()
+    vps = next(sample for sample in samples if sample["node"] == "vps")
+    vps.update(memory_bytes=[2**33, 2**33], psi_bp=dict(vps["psi_bp"], memory=[0, 1000, 0, 0, 1001, 0]))
+    args = sources(tmp_path, documents)
+    reply = cli("app.consult", QUESTION, *args)
+    assert reply["ranking"] == ["lab", "thinkpad-e480"] and reply["selected"] == "lab"
+    conflict = next(c for c in reply["candidates"] if c["id"] == "vps")
+    assert [i["code"] for i in conflict["incidents"]] == ["conflict"]
+    assert conflict["incidents"][0]["evidence"][0]["value"] == [1000, 1001]
+    assert "full > some" in reply["text"]
+    limits["limits"][0]["privacy"] = "public"
+    args = sources(tmp_path, documents)
+    assert cli("app.capacity", *JOB, *args)["ranking"] == ["thinkpad-e480"]
+    limits["limits"][1]["access"] = "unknown"
+    reply = cli("app.consult", QUESTION, *sources(tmp_path, documents))
+    assert reply["decision"] == "queue" and reply["ranking"] == []
+
+
+def test_legacy_missing_pressure_and_cross_platform_sample(tmp_path, documents):
+    samples, limits, _ = documents
+    legacy = {k: samples[0][k] for k in ("node", "observed", "cpu_bp", "memory_bytes",
+                                        "root_bytes", "network_bps", "uptime_s")}
+    samples.append(dict(samples[0], node="mac", temp_dc=960, thermal="nominal"))
+    samples[0] = dict(legacy, schema=1)
+    limits["limits"].append(dict(limits["limits"][0], id="mac"))
+    reply = cli("app.consult", QUESTION, *sources(tmp_path, documents))
+    assert reply["decision"] == "queue"
+    a, b = reply["candidates"]
+    assert a["pressure_sensors"] == [] and a["incidents"][0]["code"] == "incomplete"
+    assert b["pressure_sensors"] == ["thermal"]
+    assert [i["code"] for i in b["incidents"]] == ["conflict"]
+    assert "960" not in reply["text"]

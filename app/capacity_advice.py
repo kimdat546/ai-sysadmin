@@ -3,6 +3,7 @@ import re
 from decimal import Decimal
 
 from app import advisor
+from app.incidents import describe
 from app.retrieval import fold
 
 # Consume the entire question. Never drop an extra resource, condition or action.
@@ -72,6 +73,7 @@ def _candidate(row):
     price_ok = row["eligible"] or reasons == ["over_budget"]
     amount = cost["estimate_microunits"] if price_ok else None
     return dict(id=row["id"], eligible=row["eligible"], reasons=reasons,
+                pressure_sensors=row["pressure_sensors"], incidents=row["incidents"],
                 checks=[incident["check"] for incident in row["incidents"]],
                 access=row["access"] if fresh else "unknown",
                 ram_available_mib=row["ram_available_mib"] if fresh else None,
@@ -106,7 +108,7 @@ def _describe(c, selected):
         f"thời gian cho phép {_quantity(c['window_minutes'], 'phút')}, quyền ghi nhận {access}.",
         f"  Quota còn lại {_quantity(c['quota_minutes'], 'phút')}. Phí phát sinh ước tính {price}.",
     ]
-    lines.extend(f"  {check}" for check in c["checks"])
+    lines.extend(f"  {describe(item)}" for item in c["incidents"])
     for item in c["citations"]:
         age = "mẫu còn mới" if item["freshness"] == "fresh" else "mẫu quá hạn"
         lines.append(f"  [{item['kind']}] {item['source_ref']}/{item['ref']} · {item['observed_at']} · {age}")

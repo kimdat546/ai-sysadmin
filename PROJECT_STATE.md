@@ -191,3 +191,5 @@ Từ af0559f qua 67cd6d4, bad0b9f và 42ef58e. [Handoff hiện tại và số đ
 Từ c881541 trên feat/e480-pilot. [Handoff và kết quả](docs/sessions/2026-12-20-consult-capacity.md). app.consult dùng quy tắc capacity để trả lời câu hỏi tiếng Việt về chọn máy, chờ và chi phí trên tệp. 864 test đạt. Chưa có bằng chứng thực thi, xác minh provider hoặc điểm model mới.
 
 - 20/12 ICT · [SYS-015/016](docs/sessions/2026-12-20-incidents.md) chốt 31 ca công khai giả lập theo đặc tả. Baseline 130ae2a khớp 23/31, thiếu 8 nhãn.
+
+- 20/12 ICT · [SYS-015](docs/sessions/2026-12-20-incidents.md) bổ sung PSI full, xung đột, thiếu cảm biến, chứng cứ và hướng dẫn chỉ đọc qua monitor, placement, capacity và consult. 31/31 ca giả lập khớp, 256 test liên quan đạt.

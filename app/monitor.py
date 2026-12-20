@@ -8,6 +8,7 @@ from pydantic import Field, TypeAdapter
 
 from app.contracts import (Context, Cost, Observation, Quota, Strict, TELEMETRY_TTL,
                            telemetry_freshness, validate_references, view)
+from app.incidents import RUNBOOK, classify, describe
 from app.json_input import strict_json
 from app.pulse import MemoryInput, replay
 from app.registry import MAX_BYTES, Slug, UtcTimestamp
@@ -86,9 +87,13 @@ def origin(row):
     return f"{row.source}/{row.source_ref} @ {row.observed_at.isoformat()}"
 
 
+def diagnostics(row, freshness, **values):
+    return "".join("\n  " + describe(item) for item in classify(row, freshness, values, limits_ref=row.source_ref))
+
+
 def heartbeat(host, row, now):
     if row is None:
-        return f"{host} — {UNKNOWN} (không có mẫu)"
+        return f"{host} — {UNKNOWN} (không có mẫu) [incomplete] {RUNBOOK['incomplete'][1]}"
     freshness = telemetry_freshness(now - row.observed_at)
     if freshness == "unknown":
         raise ValueError("future heartbeat")
@@ -98,7 +103,8 @@ def heartbeat(host, row, now):
         status = "mất kết nối (sự kiện mô phỏng)" if row.source == "fixture" else "mất kết nối (chưa xác minh)"
     else:
         status = "còn mới"
-    return f"{host} — {status} ({row.event}, {origin(row)})"
+    state = "offline" if row.event == "disconnected" else "online"
+    return f"{host} — {status} ({row.event}, {origin(row)})" + diagnostics(row, freshness, status=state)
 
 
 def memory_lines(batch, source, now):
@@ -109,9 +115,11 @@ def memory_lines(batch, source, now):
             yield f"{host} — RAM {UNKNOWN} (không có mẫu trong thời gian lưu)"
             continue
         row = rows[-1]
-        value = ("quá hạn, khả dụng chưa biết" if telemetry_freshness(now - row.observed_at) != "fresh"
+        freshness = telemetry_freshness(now - row.observed_at)
+        value = ("quá hạn, khả dụng chưa biết" if freshness != "fresh"
                  else f"khả dụng {row.available_mib}/{row.total_mib} MiB")
-        yield f"{host} — RAM {value} ({len(rows)} mẫu, {origin(row)})"
+        yield (f"{host} — RAM {value} ({len(rows)} mẫu, {origin(row)})"
+               + diagnostics(row, freshness, ram_available_mib=row.available_mib))
 
 
 def quota_remaining(pool, info):

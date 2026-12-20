@@ -1,29 +1,19 @@
 """Single-snapshot incident triage and placement. Simulation only."""
-import argparse
 import json
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, TypeAdapter, model_validator
 
-from app.advisor import Count, Job, Machine, Strict, recommend
+from app.advisor import AdvisorParser, Count, Job, Machine, Strict, recommend
 from app.contracts import TELEMETRY_TTL, telemetry_freshness
+from app.incidents import DISK_RESERVE, RUNBOOK, classify
 from app.json_input import strict_json
 from app.registry import MAX_BYTES, UtcTimestamp
 
-RUNBOOK = {
-    "future": ("unknown", "Đối chiếu đồng hồ và nguồn lấy mẫu."),
-    "stale": ("unknown", "Thu mẫu mới trước khi kết luận."),
-    "offline": ("critical", "Đối chiếu sự kiện mất kết nối và heartbeat."),
-    "oom": ("critical", "Xem bộ đếm OOM và giới hạn RAM của nhóm."),
-    "disk": ("warning", "Kiểm tra dung lượng trống và tốc độ tăng log."),
-    "memory": ("warning", "Kiểm tra RAM dự phòng và swap."),
-    "incomplete": ("unknown", "Bổ sung trạng thái và số đo còn thiếu."),
-    "pressure": ("warning", "Kiểm tra áp lực bộ nhớ, nhiệt độ và giới hạn CPU."),
-}
-
 
 class Node(Machine):
+    observed_at: UtcTimestamp
     free_cpu: Count | None
     disk_free_mib: Count | None
     oom_last_15m: Count | None
@@ -41,43 +31,29 @@ class Request(Strict):
     def unique(self):
         if len({n.id for n in self.nodes}) != len(self.nodes):
             raise ValueError("duplicate node")
+        if len({n.source for n in self.nodes}) != 1:
+            raise ValueError("mixed observation sources")
         return self
 
 
 def triage(node, now, *, dashboard=False):
     """Keep the previous call signature. All telemetry uses the Machines cutoff."""
     current = TypeAdapter(UtcTimestamp).validate_python(now)
-    return _incidents(node, telemetry_freshness(current - node.observed_at))
+    return _incidents(node, telemetry_freshness(current - node.observed_at), node.source_ref)
 
 
-def _incidents(node, freshness):
-    codes = []
-    if freshness == "unknown":
-        codes.append("future")
-    elif freshness == "stale":
-        codes.append("stale")
-    else:
-        if node.status == "offline":
-            codes.append("offline")
-        if node.oom_last_15m:
-            codes.append("oom")
-        if node.disk_free_mib is not None and node.disk_free_mib < 1024:
-            codes.append("disk")
-        if node.ram_available_mib is not None and node.ram_available_mib < 512:
-            codes.append("memory")
-        if node.status == "unknown" or None in (
-            node.free_cpu, node.oom_last_15m, node.ram_available_mib, node.disk_free_mib
-        ):
-            codes.append("incomplete")
-    return [dict(code=c, severity=RUNBOOK[c][0], check=RUNBOOK[c][1]) for c in codes]
+def _incidents(node, freshness, limits_ref):
+    fields = ("status", "oom_last_15m", "disk_free_mib", "ram_available_mib", "free_cpu")
+    return classify(node, freshness, {key: getattr(node, key) for key in fields}, limits_ref=limits_ref)
 
 
-def schedule(request: Request, now, *, dashboard=False):
+def schedule(request: Request, now, *, dashboard=False, limits_refs=None):
     now = TypeAdapter(UtcTimestamp).validate_python(now)
     result = recommend(request.nodes, request.job, now, telemetry=True)
     result["telemetry_ttl_seconds"] = int(TELEMETRY_TTL.total_seconds())
     for node, row in zip(request.nodes, result["candidates"], strict=True):
-        row["incidents"] = _incidents(node, row["freshness"])
+        ref = limits_refs.get(node.id) if limits_refs is not None else node.source_ref
+        row["incidents"] = _incidents(node, row["freshness"], ref)
         row["evidence"] = node.model_dump(mode="json", exclude={"cost"})
         reasons = row["reasons"]
         if row["incidents"]:
@@ -86,7 +62,7 @@ def schedule(request: Request, now, *, dashboard=False):
             reasons.append("privacy")
         if node.free_cpu is None or node.free_cpu < request.cpu:
             reasons.append("cpu")
-        if node.disk_free_mib is None or node.disk_free_mib < request.disk_mib + 1024:
+        if node.disk_free_mib is None or node.disk_free_mib < request.disk_mib + DISK_RESERVE:
             reasons.append("disk_reserve")
     result["job"].update(request.model_dump(exclude={"nodes", "job"}))
     return finalize(result)
@@ -106,7 +82,7 @@ def finalize(result):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = AdvisorParser(allow_abbrev=False)
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("--at", required=True)
     args = parser.parse_args()

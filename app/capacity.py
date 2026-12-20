@@ -8,11 +8,11 @@ from typing import Literal
 
 from pydantic import Field, TypeAdapter
 
-from app import advisor, dashboard
+from app import advisor, dashboard, incidents
 from app.contracts import Observation, TELEMETRY_TTL, telemetry_freshness, view
 from app.json_input import strict_json
 from app.monitor import Finance, financial_rows, quota_remaining
-from app.placement import RUNBOOK, Node, Request, finalize, schedule
+from app.placement import Node, Request, finalize, schedule
 from app.registry import Count, MAX_BYTES, Slug, UtcTimestamp, now_utc
 
 
@@ -128,21 +128,7 @@ def _finance(row, limits, charges, pools, now, minutes):
 
 
 def pressure_signals(sample):
-    """Machines.svelte warnings (PSI some avg60) and M6 high CPU temperature."""
-    if not isinstance(sample, dashboard.SampleV2):
-        return []
-    signals = []
-    if sample.psi_bp and sample.psi_bp.memory and sample.psi_bp.memory[1] >= 1000:
-        signals.append("memory_psi_60s")
-    if sample.mem_pressure in ("warn", "critical"):
-        signals.append("mem_pressure")
-    if sample.thermal in ("serious", "critical"):
-        signals.append("thermal")
-    if sample.temp_dc is not None and sample.temp_dc >= 900:
-        signals.append("temp_dc")
-    if sample.cpu_limit_pct is not None and sample.cpu_limit_pct < 100:
-        signals.append("cpu_limit_pct")
-    return signals
+    return list(incidents.pressure(sample)[0])
 
 
 def plan(args, job):
@@ -174,18 +160,17 @@ def plan(args, job):
     nodes = tuple(_node(s, limits.get(s.node), source, now, i)
                   for i, s in enumerate(samples.values(), 1))
     request = Request(job=job, nodes=nodes, cpu=args.cpu, disk_mib=args.disk_mib, privacy=args.privacy)
-    result = schedule(request, now)
+    result = schedule(request, now, limits_refs={key: item.source_ref for key, item in limits.items()})
     result.update(source=source, clock="system" if args.now is None else "replay",
                   billing_verified=False, execution_enabled=False)
-    for sample, row in zip(samples.values(), result["candidates"], strict=True):
+    for sample, node, row in zip(samples.values(), nodes, result["candidates"], strict=True):
         evidence = limits.get(sample.node)
         row["evidence"].update(sample_schema=sample.version, cpu_bp=sample.cpu_bp,
                                limits_ref=evidence.source_ref if evidence else None)
-        signals = pressure_signals(sample)
-        if signals and row["freshness"] == "fresh":
-            severity, check = RUNBOOK["pressure"]
-            row["incidents"].append(dict(code="pressure", severity=severity, check=check, signals=signals))
-            if "incident" not in row["reasons"]:
+        row["pressure_sensors"] = None
+        if row["freshness"] == "fresh":
+            row["pressure_sensors"] = incidents.add_pressure(row["incidents"], node, sample)
+            if row["incidents"] and "incident" not in row["reasons"]:
                 row["reasons"].append("incident")
         _finance(row, evidence, charges, pools, now, job.minutes)
     return finalize(result)
