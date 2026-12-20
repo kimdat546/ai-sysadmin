@@ -1,16 +1,16 @@
 """Executable proposal only. No tool registration, discovery or I/O beyond fixtures."""
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
 from pydantic import Field, TypeAdapter
 
-from app.contracts import Strict, view
+from app.contracts import Strict, TELEMETRY_TTL, view
 from app.json_input import strict_json
 from app.mcp_adapter import MockStatusAdapter
-from app.monitor import Charge, TTL, latest
+from app.monitor import Charge, latest
 
 NOW = datetime.fromisoformat("2026-12-19T06:00:00Z")
 MACHINE = "proposed_machine"
@@ -43,7 +43,7 @@ def machine(rows):
         return None
     sample = samples[0]
     observed = datetime.fromtimestamp(sample.observed, timezone.utc)
-    if NOW - observed > TTL or sample.memory_bytes is None:
+    if NOW - observed >= TELEMETRY_TTL or sample.memory_bytes is None:
         return None
     total, available = sample.memory_bytes
     swap = getattr(sample, "swap_bytes", None)
@@ -132,7 +132,7 @@ def test_incomplete(tool, payload, change):
 
 def test_replay_and_conflict(tool, payload):
     data = payload[tool]
-    expected = (NOW - TTL, 4096, None) if tool == MACHINE else (NOW, 0)
+    expected = (NOW - timedelta(seconds=899), 4096, None) if tool == MACHINE else (NOW, 0)
     data["rows"].append(data["rows"][0].copy())
     assert simulate({tool: result(data)}, tool) == expected
     key = "memory_bytes" if tool == MACHINE else "billed_microunits"
@@ -142,7 +142,7 @@ def test_replay_and_conflict(tool, payload):
 
 @pytest.mark.parametrize("name,change", [
     (MACHINE, {"schema": True}), (MACHINE, {"schema": 2}), (MACHINE, {"schema": 3}),
-    (MACHINE, {"node": "other"}), (MACHINE, {"observed": 1797659099}),
+    (MACHINE, {"node": "other"}), (MACHINE, {"observed": 1797659099}), (MACHINE, {"observed": 1797659100}),
     (MACHINE, {"observed": 1797660001}), (MACHINE, {"memory_bytes": None}),
     (MACHINE, {"memory_bytes": [3, 4]}), (MACHINE, {"swap_bytes": None}),
     (MACHINE, {"schema": 2, "swap_bytes": [4, 3]}),
@@ -161,4 +161,4 @@ def test_unknown(payload, name, change):
 def test_schema_two(payload, swap):
     data = payload[MACHINE]
     data["rows"][0].update(schema=2, swap_bytes=swap, memory_bytes=[8192, 0])
-    assert simulate({MACHINE: result(data)}, MACHINE) == (NOW - TTL, 0, swap and tuple(swap))
+    assert simulate({MACHINE: result(data)}, MACHINE) == (NOW - timedelta(seconds=899), 0, swap and tuple(swap))

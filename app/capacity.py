@@ -9,9 +9,9 @@ from typing import Literal
 from pydantic import Field, TypeAdapter
 
 from app import advisor, dashboard
-from app.contracts import Observation, view
+from app.contracts import Observation, TELEMETRY_TTL, view
 from app.json_input import strict_json
-from app.monitor import Finance, TTL, financial_rows
+from app.monitor import Finance, financial_rows
 from app.placement import RUNBOOK, Node, Request, finalize, schedule
 from app.registry import Count, MAX_BYTES, Slug, UtcTimestamp, now_utc
 
@@ -65,7 +65,7 @@ def _node(sample, limits, source, now, index):
     if limits:
         if limits.window_end:
             window = max(0, (limits.window_end - now) // timedelta(minutes=1))
-        if now - sample.observed_at < TTL:
+        if now - sample.observed_at < TELEMETRY_TTL:
             status = {"heartbeat": "online", "disconnected": "offline", "unknown": "unknown"}[limits.event]
     return (LiveNode if live else Node)(
         id=f"node-{index}" if live else sample.node, source=source, source_ref="dashboard-machines",
@@ -161,7 +161,7 @@ def plan(args, job):
     nodes = tuple(_node(s, limits.get(s.node), source, now, i)
                   for i, s in enumerate(samples.values(), 1))
     request = Request(job=job, nodes=nodes, cpu=args.cpu, disk_mib=args.disk_mib, privacy=args.privacy)
-    result = schedule(request, now, dashboard=True)
+    result = schedule(request, now)
     result.update(source=source, clock="system" if args.now is None else "replay",
                   billing_verified=False, execution_enabled=False)
     for sample, row in zip(samples.values(), result["candidates"], strict=True):
@@ -212,7 +212,7 @@ def main(argv=None):
     try:
         details = advisor.ram_input(args)
         job = advisor.Job(ram_mib=-(-details["ram_bytes"] // advisor.BYTES_PER_MIB),
-                          minutes=args.minutes, max_age_seconds=int(TTL.total_seconds()))
+                          minutes=args.minutes, max_age_seconds=int(TELEMETRY_TTL.total_seconds()))
         if not 1 <= args.cpu <= 1024 or not 1 <= args.disk_mib < 2**31:
             raise ValueError("invalid resource requirements")
         result = plan(args, job)

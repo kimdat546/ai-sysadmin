@@ -169,3 +169,5 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 ## Checkpoint 20/12 · Capacity
 
 Từ 171b36a, [handoff hiện tại](docs/sessions/2026-12-20-capacity.md). CLI đã đọc trực tiếp Dashboard Machines qua quyền phiên hiện có. Yêu cầu 4 GB trong 30 phút trả queue trên live, chọn lab trên fixture. Đã đọc lại cả hai quyết định. 797 test đạt gồm từ chối dữ liệu xung đột và phục hồi SQLite. Chưa có quyền MCP capacity, billing/quota hay quyền thực thi. Các mục live V0.2 và nghiệm thu V1.0 còn mở.
+
+- 20/12 · [SYS-011/016](docs/sessions/2026-12-20-telemetry.md) thống nhất telemetry quá hạn từ giây 900, 268 test liên quan đạt. Chưa nghiệm thu live.

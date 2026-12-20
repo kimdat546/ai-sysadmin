@@ -6,7 +6,7 @@ import pytest
 from app.placement import Request, schedule
 
 DATA = Path("fixtures/placement.json").read_text()
-NOW = "2026-12-20T05:15:00Z"
+NOW = "2026-12-20T05:14:59.999999Z"
 
 
 def plan(**changes):
@@ -50,3 +50,17 @@ def test_fallback_and_duplicates():
     data["nodes"][1]["id"] = "demo-b"
     data["nodes"][0]["privacy"] = "public"
     assert schedule(Request.model_validate_json(json.dumps(data)), NOW)["ranking"] == ["demo-b"]
+
+
+@pytest.mark.parametrize("status", ["online", "offline"])
+def test_expired_status_is_only_historical_evidence(status):
+    data = json.loads(DATA)
+    data["nodes"][0]["status"] = status
+    request = Request.model_validate_json(json.dumps(data))
+    for stamp in ("05:15:00", "05:15:00.000001"):
+        result = schedule(request, f"2026-12-20T{stamp}Z")
+        row = result["candidates"][0]
+        assert result["decision"] == "queue" and row["freshness"] == "stale"
+        assert row["status"] == "unknown" and row["evidence"]["status"] == status
+        assert "status_offline" not in row["reasons"] and "stale" in row["reasons"]
+        assert [item["code"] for item in row["incidents"]] == ["stale"]

@@ -8,7 +8,6 @@ from pydantic import Field, TypeAdapter, model_validator
 
 from app.advisor import Count, Job, Machine, Strict, recommend
 from app.json_input import strict_json
-from app.monitor import TTL
 from app.registry import MAX_BYTES, UtcTimestamp
 
 RUNBOOK = {
@@ -44,12 +43,11 @@ class Request(Strict):
         return self
 
 
-def triage(node, now, *, dashboard=False):
-    age = now - node.observed_at
+def triage(node, freshness):
     codes = []
-    if age.total_seconds() < 0:
+    if freshness == "unknown":
         codes.append("future")
-    elif age > TTL or (dashboard and age == TTL):
+    elif freshness == "stale":
         codes.append("stale")
     else:
         if node.status == "offline":
@@ -67,15 +65,11 @@ def triage(node, now, *, dashboard=False):
     return [dict(code=c, severity=RUNBOOK[c][0], check=RUNBOOK[c][1]) for c in codes]
 
 
-def schedule(request: Request, now, *, dashboard=False):
+def schedule(request: Request, now):
     now = TypeAdapter(UtcTimestamp).validate_python(now)
-    result = recommend(request.nodes, request.job, now)
+    result = recommend(request.nodes, request.job, now, telemetry=True)
     for node, row in zip(request.nodes, result["candidates"], strict=True):
-        row["incidents"] = triage(node, now, dashboard=dashboard)
-        if dashboard and now - node.observed_at >= TTL:
-            row["freshness"] = "stale"
-            if "stale" not in row["reasons"]:
-                row["reasons"].append("stale")
+        row["incidents"] = triage(node, row["freshness"])
         row["evidence"] = node.model_dump(mode="json", exclude={"cost"})
         reasons = row["reasons"]
         if row["incidents"]:

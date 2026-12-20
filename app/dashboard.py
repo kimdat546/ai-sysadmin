@@ -2,13 +2,14 @@
 import json
 import re
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, TypeAdapter, model_validator
 
 from app.advisor import BYTES_PER_MIB, Strict
 from app.json_input import strict_json
+from app.registry import UtcTimestamp
 
 # apps/dashboard/src/lib/{machine,operations}.ts at 1f8d2a3.
 Safe = Annotated[int, Field(ge=0, le=2**53 - 1)]
@@ -71,6 +72,9 @@ def available_mib(pair):
 
 
 def devices(raw, now, *, local=False):
+    now = TypeAdapter(UtcTimestamp).validate_python(now)
+    # Avoid floating point rounding into the next second near a UTC boundary.
+    latest_second = (now - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(seconds=1)
     rows = json.loads(strict_json(raw, max_bytes=LIMIT))
     if not isinstance(rows, list) or not 1 <= len(rows) <= 3:
         raise ValueError("no usable readings")
@@ -82,7 +86,7 @@ def devices(raw, now, *, local=False):
         cls = SampleV2 if row.get("schema") == 2 else Sample
         sample = cls.model_validate_json(body)
         if (sample.node in result or (not local and sample.node == "lab")
-                or sample.observed > int(now.timestamp())):
+                or sample.observed > latest_second):
             raise ValueError("unexpected device or timestamp")
         result[sample.node] = sample
     return result

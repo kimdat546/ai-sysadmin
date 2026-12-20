@@ -1,17 +1,15 @@
 """Read one fixture or sanitized manual financial snapshot in memory."""
 import argparse
 from collections import defaultdict
-from datetime import timedelta
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, TypeAdapter
 
-from app.contracts import Context, Cost, Observation, Quota, Strict, validate_references, view
+from app.contracts import Context, Cost, Observation, Quota, Strict, TELEMETRY_TTL, validate_references, view
 from app.json_input import strict_json
 from app.registry import MAX_BYTES, Slug, UtcTimestamp
 
-TTL = timedelta(minutes=15)
 UNKNOWN = "chưa biết"
 CATEGORY = {"fixed": "cố định", "variable": "phát sinh", "unknown": UNKNOWN}
 EXPIRY = {"expired": "hết hạn", "not_expired": "chưa hết hạn", "unknown": UNKNOWN}
@@ -87,7 +85,7 @@ def origin(row):
 def heartbeat(host, row, now):
     if row is None:
         return f"{host} — {UNKNOWN} (không có mẫu)"
-    if now - row.observed_at > TTL:
+    if now - row.observed_at >= TELEMETRY_TTL:
         status = "quá hạn, kết nối chưa biết"
     elif row.event == "disconnected":
         status = "mất kết nối (sự kiện mô phỏng)"

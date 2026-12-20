@@ -8,6 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.json_input import strict_json
 from app.registry import MAX_BYTES, Slug, UtcTimestamp, now_utc, query_resources, report
 
+# Infrastructure Machines.svelte at 1f8d2a3 marks age >= 900 s stale.
+# Inventory, billing and V0.1 advisor have a separate inclusive age limit.
+TELEMETRY_TTL = timedelta(seconds=900)
+
 Amount = Annotated[int, Field(ge=0, le=2**63 - 1)]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 

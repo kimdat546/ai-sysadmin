@@ -4,7 +4,7 @@
     "source_ref": "demo-telemetry",
     "complete": true,
     "rows": [
-      {"schema": 1, "node": "demo-a", "observed": 1797659100, "memory_bytes": [8192, 4096]}
+      {"schema": 1, "node": "demo-a", "observed": 1797659101, "memory_bytes": [8192, 4096]}
     ]
   },
   "proposed_cost": {

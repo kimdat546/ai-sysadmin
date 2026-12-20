@@ -76,3 +76,10 @@ def test_fixed_transport(monkeypatch):
     response.update(origin=dashboard._ORIGIN, result=None)
     with pytest.raises(ValueError):
         dashboard.read_machines("t1")
+
+
+def test_future_second_never_rounds_down_to_now():
+    raw = json.dumps([dict(ROW, observed=32503680000)])
+    for now in ("2999-12-31T23:59:59.999999Z", NOW.replace(tzinfo=None)):
+        with pytest.raises(ValueError):
+            dashboard.devices(raw, now, local=True)

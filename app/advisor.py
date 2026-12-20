@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.contracts import TELEMETRY_TTL
 from app.json_input import strict_json
 from app.registry import Slug, UtcTimestamp, now_utc, MAX_BYTES
 
@@ -111,21 +112,22 @@ def _estimate(machine: Machine, job: Job):
     return None, cost.currency, "chưa rõ chi phí"
 
 
-def evaluate(machine: Machine, job: Job, now: datetime):
+def evaluate(machine: Machine, job: Job, now: datetime, *, telemetry=False):
     reasons = []
     age = now - machine.observed_at
     if age < timedelta(0):
         reasons.append("future_observation")
         freshness = "unknown"
-    elif age > timedelta(seconds=job.max_age_seconds):
+    elif age > timedelta(seconds=job.max_age_seconds) or (telemetry and age >= TELEMETRY_TTL):
         reasons.append("stale")
         freshness = "stale"
     else:
         freshness = "fresh"
     if machine.access != "allow":
         reasons.append("permission_denied" if machine.access == "deny" else "permission_unknown")
-    if machine.status != "online":
-        reasons.append("status_" + machine.status)
+    status = "unknown" if telemetry and freshness != "fresh" else machine.status
+    if status != "online":
+        reasons.append("status_" + status)
     if machine.ram_available_mib is None:
         reasons.append("ram_unknown")
     elif machine.ram_available_mib < job.required_mib:
@@ -146,7 +148,7 @@ def evaluate(machine: Machine, job: Job, now: datetime):
         "id": machine.id, "eligible": not reasons, "reasons": reasons,
         "source": machine.source, "source_ref": machine.source_ref,
         "observed_at": machine.observed_at.isoformat(), "age_seconds": age.total_seconds(),
-        "freshness": freshness, "status": machine.status, "access": machine.access,
+        "freshness": freshness, "status": status, "access": machine.access,
         "ram_available_mib": machine.ram_available_mib, "ram_spare_mib": spare,
         "window_minutes": machine.window_minutes,
         "cost": {"estimate_microunits": micro, "currency": currency, "basis": machine.cost.basis,
@@ -163,10 +165,10 @@ def job_summary(job: Job):
             "max_age_seconds": job.max_age_seconds}
 
 
-def recommend(machines, job: Job, now: datetime):
+def recommend(machines, job: Job, now: datetime, *, telemetry=False):
     if now.utcoffset() != timedelta(0):
         raise ValueError("UTC now required")
-    rows = [evaluate(m, job, now) for m in machines]
+    rows = [evaluate(m, job, now, telemetry=telemetry) for m in machines]
     eligible = sorted((r for r in rows if r["eligible"]),
                       key=lambda r: (r["cost"]["estimate_microunits"], -r["ram_spare_mib"], r["id"]))
     return {
@@ -337,7 +339,7 @@ def capacity_summary(data, job, as_of):
     receipt = CapacityReceipt.model_validate({k: data[k] for k in CapacityReceipt.model_fields if k in data})
     for index, candidate in enumerate(receipt.candidates, 1):
         age = as_of - candidate.observed_at
-        if age < timedelta(0) or (age >= timedelta(seconds=900)) != ("stale" in candidate.reasons):
+        if age < timedelta(0) or (age >= TELEMETRY_TTL) != ("stale" in candidate.reasons):
             raise ValueError("inconsistent sample time")
         if receipt.source == "live" and (
                 candidate.id != f"node-{index}" or not {"permission_unknown", "cost_unknown",
@@ -345,7 +347,7 @@ def capacity_summary(data, job, as_of):
             raise ValueError("inconsistent live evidence")
     if ((receipt.source == "live" and (receipt.clock != "system" or data["selected"] is not None))
             or job["max_cost_microunits"] != 0 or job["max_cost_currency"] != "USD"
-            or job["max_age_seconds"] != 900 or job["headroom_percent"] != HEADROOM_PERCENT
+            or job["max_age_seconds"] != TELEMETRY_TTL.total_seconds() or job["headroom_percent"] != HEADROOM_PERCENT
             or job.get("ram_flag") not in ("--ram-decimal-gb", "--ram-gib")):
         raise ValueError("invalid capacity receipt")
     return receipt.model_dump(mode="json")

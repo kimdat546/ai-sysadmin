@@ -28,7 +28,7 @@ def test_cli(capsys):
     main([str(FIXTURE), "--now", NOW])
     text = capsys.readouterr().out
     assert FIXTURE.read_bytes() == before
-    for expected in ("demo-a — còn mới", "demo-b — quá hạn", "demo-c — mất kết nối",
+    for expected in ("demo-a — quá hạn", "demo-b — quá hạn", "demo-c — mất kết nối",
                      "demo-d — chưa biết", "fixture/demo-events @ 2026-12-19T05:45:00",
                      "cố định (micro-USD) đã lập hóa đơn 5000000",
                      "phát sinh (micro-USD) đã lập hóa đơn chưa biết, tích lũy 300, ước tính 600",
@@ -175,3 +175,12 @@ def test_manual_finance(tmp_path, data):
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError):
         report(path, now=NOW, manual=True)
+
+
+@pytest.mark.parametrize("event,label", [("heartbeat", "còn mới"), ("disconnected", "mất kết nối")])
+def test_signal_expires_at_900_seconds(data, render, event, label):
+    signal = data["signals"][0]
+    signal.update(event=event, observed_at=NOW)
+    assert f"demo-a — {label}" in render(data, "2026-12-19T06:14:59.999999Z")
+    for stamp in ("06:15:00", "06:15:00.000001"):
+        assert "demo-a — quá hạn, kết nối chưa biết" in render(data, f"2026-12-19T{stamp}Z")

@@ -120,3 +120,15 @@ def test_offer_cannot_be_repriced(db, change):
     job = task(placement=REQ.model_copy(update={"privacy": "public"}),
                routes=(API.model_copy(update=change),))
     assert run(db, job) == "no_route"
+
+
+def test_expiry_during_drill_rolls_back_receipt(db):
+    boundary = NOW + timedelta(minutes=14)
+    start = boundary - timedelta(microseconds=1)
+    job = task()
+    approval = MockApproval(scope=job.scope(), issued=start, expires=start + timedelta(minutes=1),
+                            limit_microusd=0)
+    ticks = iter([start, boundary])
+    assert execute(db, job, approval, lambda: next(ticks))["outcome"] == "timeout"
+    assert execute(db, job, approval, lambda: boundary)["outcome"] == "unplaced"
+    assert db.execute("SELECT count(*) FROM receipts").fetchone() == (0,)

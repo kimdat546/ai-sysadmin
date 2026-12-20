@@ -91,3 +91,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 · [Chốt thử nghiệm](docs/sessions/2026-12-20-offline.md) cố định giá và trần lượt fixture SYS-017. 729 pytest đạt, V1.0 chưa nghiệm thu.
 
 - 20/12/2026 · [SYS-023/011](docs/sessions/2026-12-20-capacity.md) đọc thành công Dashboard Machines, 24 test adapter đạt. MCP capacity và billing chưa có.
+
+- 20/12 · [SYS-011/016](docs/sessions/2026-12-20-telemetry.md) thống nhất telemetry quá hạn từ giây 900, 268 test liên quan đạt. Chưa nghiệm thu live.
