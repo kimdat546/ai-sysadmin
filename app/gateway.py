@@ -4,6 +4,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import Enum
+import fcntl
+import os
 from types import MappingProxyType
 from typing import Literal
 
@@ -244,18 +246,83 @@ def _transition(db, attempt, before, after):
         raise ValueError("unmatched gateway receipt")
 
 
+def pending(db):
+    """Read outstanding calls in every period, including active workers."""
+    with _transaction(db, write=False):
+        rows = db.execute("""SELECT state,request,scope,period,provider,model,estimate
+                             FROM attempts WHERE state IN ('reserved','unknown')
+                             ORDER BY period,request,provider""")
+        return [(state, Attempt(*fields)) for state, *fields in rows]
+
+
+@contextmanager
+def _workers(db, *, recovery=False):
+    # SQLite releases its writer lock during adapter work. Keep a separate shared
+    # lock through dispatch and settlement. The OS closes it on process death.
+    path = next(row[2] for row in db.execute("PRAGMA database_list") if row[1] == "main")
+    if not path:
+        if recovery:
+            raise ValueError("recovery requires a file-backed ledger")
+        yield
+        return
+    if os.stat(path).st_nlink != 1:
+        raise ValueError("ambiguous ledger path")
+    fd = os.open(path + ".workers", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        mode = fcntl.LOCK_EX if recovery else fcntl.LOCK_SH
+        fcntl.flock(fd, mode | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+class FixtureReceipt(Strict):
+    source: Literal["fixture"]
+    key: Slug
+    scope: str = Field(pattern=r"^[a-f0-9]{64}$")
+    period: Slug
+    provider: Slug
+    model: Slug
+    estimate_microusd: Amount
+    used_calls: Amount
+    charged_microusd: Amount
+
+
+def recover(db, receipt: FixtureReceipt):
+    """Settle an interrupted simulation only with a matching final fixture receipt."""
+    receipt = FixtureReceipt.model_validate(receipt.model_dump())
+    attempt = Attempt(receipt.key, receipt.scope, receipt.period, receipt.provider,
+                      receipt.model, receipt.estimate_microusd)
+    if receipt.used_calls > 1 or receipt.charged_microusd != receipt.used_calls * attempt.estimate_microusd:
+        raise ValueError("inconsistent final usage")
+    result = Result.USED if receipt.used_calls else Result.UNUSED
+    with _workers(db, recovery=True):
+        _settle(db, attempt, result, "reserved")
+
+
 def reconcile(db, attempt: Attempt, result: Result):
     """Trusted synthetic evidence for the exact ambiguous attempt. Never redispatch."""
+    _settle(db, attempt, result, "unknown")
+
+
+def _settle(db, attempt, result, before):
     if result is not Result.USED and result is not Result.UNUSED:
         raise ValueError("final receipt required")
     with _transaction(db):
+        entry = db.execute("SELECT data FROM periods WHERE id=?", (attempt.period,)).fetchone()
+        if not entry:
+            raise ValueError("missing receipt period")
+        period = Period.model_validate_json(entry[0])
+        if period.id != attempt.period:
+            raise ValueError("inconsistent period")
+        _usage(db, period)
         row = db.execute("""SELECT scope,period,model,estimate,state FROM attempts
                             WHERE request=? AND provider=?""",
                          (attempt.key, attempt.provider)).fetchone()
         if row and tuple(row) == (attempt.scope, attempt.period, attempt.model,
                                  attempt.estimate_microusd, result.value):
             return
-        _transition(db, attempt, "unknown", result.value)
+        _transition(db, attempt, before, result.value)
 
 
 def _reply(outcome, attempt):
@@ -277,7 +344,12 @@ def estimate(db, task: drill.Task, approval: drill.MockApproval, now):
 
 
 def execute(db, task: drill.Task, approval: drill.MockApproval, clock, *, adapter=simulate):
-    """Use a trusted fixture clock and fake receipt adapter. Never hold a lock over a call."""
+    """Keep the worker guard, but release the SQLite writer lock over each fake call."""
+    with _workers(db):
+        return _execute(db, task, approval, clock, adapter)
+
+
+def _execute(db, task, approval, clock, adapter):
     task, approval = _validate(task, approval)
     with _transaction(db):
         start = drill.UTC.validate_python(clock())

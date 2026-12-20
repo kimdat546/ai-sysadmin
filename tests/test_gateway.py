@@ -326,3 +326,152 @@ def test_invalid_ledger_and_reinitialization(db):
     with pytest.raises(ValueError, match="ledger"):
         run(db, task("other"))
     assert not db.in_transaction
+
+
+def receipt(attempt, used=1):
+    return g.FixtureReceipt(source="fixture", **vars(attempt), used_calls=used,
+                            charged_microusd=used * attempt.estimate_microusd)
+
+
+@pytest.mark.parametrize("used", [0, 1])
+def test_process_exit_reopen_and_recover(tmp_path, used):
+    import subprocess
+    import sys
+
+    path = tmp_path / "crash.sqlite"
+    later = NOW + 2 * MINUTE
+    with closing(sqlite3.connect(path)) as db:
+        g.initialize(db)
+        g.register(db, period())
+        g.register(db, period(offer(API, expires=later + MINUTE), id="two", start=later,
+                              observed_at=later, end=later + MINUTE))
+    # Exit inside the adapter, bypassing Python cleanup and SQLite settlement.
+    child = """
+import os, runpy, sqlite3, sys
+suite = runpy.run_path(sys.argv[1])
+suite['run'](sqlite3.connect(sys.argv[2]), suite['task'](), lambda attempt: os._exit(73))
+"""
+    proc = subprocess.run([sys.executable, "-B", "-c", child, str(Path(__file__).resolve()), str(path)],
+                          timeout=12, capture_output=True)
+    assert proc.returncode == 73
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        (state, attempt), = g.pending(db)
+        assert state == "reserved" and attempt.period == "one"
+        assert g.statement(db, NOW + MINUTE)["held_microusd"] == 3
+        assert g.statement(db, later)["held_microusd"] == 0
+        assert db.total_changes == 0
+    with closing(sqlite3.connect(path)) as db:
+        adapter = Mock()
+        assert run(db, task(), adapter, now=later)["outcome"] == "reserved"
+        assert run(db, task(routes=(LOCAL,)), adapter, now=later)["outcome"] == "conflict"
+        assert g.pending(db) == [(state, attempt)]
+        with pytest.raises(ValueError):
+            g.reconcile(db, attempt, g.Result.UNUSED)
+        proof = receipt(attempt, used)
+        for change in [dict(scope="0"*64), dict(period="two"), dict(key="other"),
+                       dict(provider="subscription"), dict(model="lookup"),
+                       dict(estimate_microusd=0, charged_microusd=0),
+                       dict(charged_microusd=2), dict(used_calls=2, charged_microusd=6),
+                       dict(used_calls=True), dict(source="live")]:
+            with pytest.raises(ValueError):
+                g.recover(db, g.FixtureReceipt(**(proof.model_dump() | change)))
+        assert g.pending(db) == [(state, attempt)]
+        g.recover(db, proof)
+        before = db.total_changes
+        g.recover(db, proof)
+        assert db.total_changes == before
+        with pytest.raises(ValueError):
+            g.recover(db, receipt(attempt, 1 - used))
+        assert not g.pending(db)
+        old = g.statement(db, NOW)
+        assert old["held_microusd"] == 0 and old["used_microusd"] == 3 * used
+        assert old["offers"][0]["remaining_calls"] == 2 - used
+        assert g.statement(db, later)["remaining_microusd"] == 3
+        assert run(db, task(), adapter, now=later)["outcome"] == ("used" if used else "unused")
+        adapter.assert_not_called()
+
+
+def test_recovery_cannot_release_active_call(tmp_path):
+    path = tmp_path / "active.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        g.initialize(db)
+        g.register(db, period())
+
+        def blocked(attempt):
+            with closing(sqlite3.connect(path)) as other:
+                assert g.pending(other) == [("reserved", attempt)]
+                with pytest.raises(BlockingIOError):
+                    g.recover(other, receipt(attempt, 0))
+                assert run(other, task("two"))["outcome"] == "no_route"
+            return g.Result.USED
+
+        assert run(db, task(), blocked)["outcome"] == "used"
+        assert g.statement(db, NOW)["used_microusd"] == 3
+
+
+def test_competing_final_receipts(tmp_path):
+    path = tmp_path / "race.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        g.initialize(db)
+        g.register(db, period())
+        with pytest.raises(KeyboardInterrupt):
+            run(db, task(), Mock(side_effect=KeyboardInterrupt()))
+        (_, attempt), = g.pending(db)
+    barrier = Barrier(2)
+
+    def settle(used):
+        with closing(sqlite3.connect(path)) as db:
+            barrier.wait(timeout=5)
+            try:
+                g.recover(db, receipt(attempt, used))
+            except (BlockingIOError, ValueError):
+                return None
+            return used
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        winner, = [n for n in pool.map(settle, [0, 1]) if n is not None]
+    with closing(sqlite3.connect(path)) as db:
+        g.recover(db, receipt(attempt, winner))
+        with pytest.raises(ValueError):
+            g.recover(db, receipt(attempt, 1 - winner))
+        assert not g.pending(db)
+        assert g.statement(db, NOW)["used_microusd"] == 3 * winner
+
+
+def test_pending_zero_price_and_unknown_have_distinct_paths(tmp_path):
+    with closing(sqlite3.connect(tmp_path / "mixed.sqlite")) as db:
+        g.initialize(db)
+        g.register(db, period())
+        unknown = run(db, task("api"), Mock(side_effect=TimeoutError()))["attempt"]
+        with pytest.raises(KeyboardInterrupt):
+            run(db, task("local", (LOCAL,)), Mock(side_effect=KeyboardInterrupt()))
+        first, second = g.pending(db)
+        assert first == ("unknown", unknown)
+        state, local = second
+        assert state == "reserved" and local.estimate_microusd == 0
+        with pytest.raises(ValueError):
+            g.recover(db, receipt(unknown, 0))
+        g.recover(db, receipt(local, 1))
+        assert g.statement(db, NOW)["offers"][1]["used_calls"] == 1
+        assert g.pending(db) == [first]
+        g.reconcile(db, unknown, g.Result.UNUSED)
+        assert not g.pending(db)
+
+
+def test_recovery_requires_file_and_consistent_ledger(db, tmp_path):
+    with closing(sqlite3.connect(tmp_path / "bad.sqlite")) as disk:
+        g.initialize(disk)
+        for conn in (db, disk):
+            g.register(conn, period())
+            with pytest.raises(KeyboardInterrupt):
+                run(conn, task(), Mock(side_effect=KeyboardInterrupt()))
+        (_, attempt), = g.pending(db)
+        proof = receipt(attempt, 0)
+        with pytest.raises(ValueError, match="file-backed"):
+            g.recover(db, proof)
+        with disk:
+            disk.execute("UPDATE attempts SET estimate=0")
+        with pytest.raises(ValueError, match="ledger"):
+            g.recover(disk, proof)
+        for conn in (db, disk):
+            assert g.pending(conn)[0][0] == "reserved"
