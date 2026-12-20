@@ -19,10 +19,18 @@ def check_public_tokens(phase, report):
     def tokens(binary):
         source = "fd" if binary else "stdin"
         report(source + "_worker")
-        raw = phase("llama-tokenize", ["--ids"], binary)
+        try:
+            raw = phase("llama-tokenize", ["--ids"], binary)
+        except Exception:
+            report(source + "_worker_failed")
+            raise RuntimeError("tokenizer failed") from None
         report(source + "_validation")
-        p.count(raw)
-        return json.loads(raw)
+        try:
+            p.count(raw)
+            return json.loads(raw)
+        except ValueError:
+            report(source + "_validation_failed")
+            raise ValueError("invalid tokenizer output") from None
 
     reference = tokens(False)
     candidate = tokens(True)
@@ -30,7 +38,12 @@ def check_public_tokens(phase, report):
         report("token_mismatch")
         raise ValueError("token sequence mismatch")
     report("tokenizer_match")
-    phase("llama-completion", r.FLAGS, True)
+    report("completion_worker")
+    try:
+        phase("llama-completion", r.FLAGS, True)
+    except Exception:
+        report("completion_worker_failed")
+        raise RuntimeError("completion failed") from None
     report("completion_ids_unknown")
 
 
