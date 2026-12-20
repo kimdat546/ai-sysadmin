@@ -4,6 +4,7 @@ from enum import Enum
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 from threading import local
@@ -36,10 +37,6 @@ def inherit_guard(fd):
 
 
 def _respond(case):
-    # Backstop for the synthetic hang if the supervising process itself dies.
-    signal.signal(signal.SIGALRM, signal.SIG_DFL)
-    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
-    signal.alarm(6)
     if case is FixtureCase.HANG:
         os.write(1, b"unused\n")
         signal.pause()
@@ -55,25 +52,82 @@ def _respond(case):
         os.write(1, (case.value + "\n").encode("ascii"))
 
 
-def _spawn(case):
+# No guard crosses the first exec. EOF before authorization must stop dispatch.
+# ITIMER_REAL survives the second exec, including site and audit-hook startup.
+_BOOTSTRAP = """
+import signal
+signal.signal(signal.SIGALRM, signal.SIG_DFL)
+signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
+signal.alarm(6)
+import os, socket, sys
+with socket.socket(fileno=0) as channel:
+    channel.sendall(b"R")
+    data, fds, flags, _ = socket.recv_fds(channel, 1, 1)
+    if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+        raise SystemExit(1)
+    if data == b"G" and len(fds) == 1 and fds[0] > 2:
+        os.set_inheritable(fds[0], True)
+    elif data != b"N" or fds:
+        raise SystemExit(1)
+null = os.open(os.devnull, os.O_RDONLY)
+if null != 0:
+    raise SystemExit(1)
+os.set_inheritable(0, True)
+os.execv(sys.executable, [sys.executable, "-I", "-B", *sys.argv[1:]])
+"""
+
+
+def _worker_args(case):
+    return [str(Path(__file__).resolve()), case.value]
+
+
+def _remaining(deadline):
+    seconds = deadline - monotonic()
+    if seconds <= 0:
+        raise TimeoutError("worker startup timed out")
+    return seconds
+
+
+def _spawn(case, deadline):
     # An exec boundary, even if called from a thread with an open SQLite connection.
     if type(case) is not FixtureCase:
         raise ValueError("expected a fixed fixture case")
     guard = getattr(_dispatch, "guard", None)
     if guard is not None and guard < 3:
         raise OSError("worker stdio would replace the ledger guard")
-    return subprocess.Popen(
-        [sys.executable, "-I", "-B", str(Path(__file__).resolve()), case.value],
-        cwd="/", env={}, close_fds=True, stdin=subprocess.DEVNULL,
-        pass_fds=() if guard is None else (guard,),
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
-    )
+    channel, peer = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    with channel, peer:
+        child = subprocess.Popen(
+            [sys.executable, "-I", "-B", "-S", "-c", _BOOTSTRAP, *_worker_args(case)],
+            cwd="/", env={}, close_fds=True, stdin=peer,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
+        )
+        try:
+            peer.close()
+            channel.settimeout(_remaining(deadline))
+            if channel.recv(1) != b"R":
+                raise OSError("worker bootstrap failed")
+            channel.settimeout(_remaining(deadline))
+            if guard is None:
+                channel.sendall(b"N")
+            elif socket.send_fds(channel, [b"G"], [guard]) != 1:
+                raise OSError("worker guard transfer failed")
+            channel.close()
+            return child
+        except BaseException:
+            with child:
+                child.kill()
+            raise
 
 
 def run(case: FixtureCase) -> str:
     """Require timely exit AND one exact receipt on the per-attempt pipe."""
     deadline = monotonic() + TIMEOUT_SECONDS
-    with _spawn(case) as child:
+    try:
+        child = _spawn(case, deadline)
+    except TimeoutError:
+        return "unknown"
+    with child:
         try:
             status = child.wait(timeout=max(0, deadline - monotonic()))
             if status != 0 or monotonic() >= deadline:

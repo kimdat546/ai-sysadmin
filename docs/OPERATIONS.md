@@ -17,7 +17,18 @@ Chỉ chạy trong Docker Sandbox được duyệt, từ gốc bộ mã công kh
 3. **Đọc lại trong không gian riêng.** Đổi tên thư mục nguồn tạm, chạy CLI từ cây đã phục hồi. Tiến trình Python mới kiểm nơi nạp mã, API ASGI, audit drill và gateway qua `open_restore`. So báo cáo, lịch sử, từng giao dịch, khoản giữ, phí và lượt với mốc tham chiếu. Kiểm lại hash sau cùng. Thử ghi lại drill chỉ trên bản nhân trong RAM.
 4. **Khi lỗi hoặc thiếu chứng cứ**, giữ nguyên nguồn, cô lập bản lỗi, dừng gửi việc và tìm bộ sao lưu khác có căn cứ. Không ghép tệp lẻ giữa các mốc, tự tạo DB trống, tự hoàn tiền hay cắt lịch sử theo giờ phát lại.
 
-**Kiểm toàn vẹn không xác nhận nguồn gốc hay độ mới.** Bài thử giữ hash trong bộ nhớ tiến trình cha. Nếu cả bộ cũ khớp hash cũ, CLI và API vẫn có thể trả đúng báo cáo trong khi gateway thiếu giao dịch. Chỉ đọc số liệu như quan sát tại mốc đó. Trước khi cân nhắc cho ghi lại cần xác thực nguồn, đối chiếu với bằng chứng độc lập về giao dịch cuối của từng sổ và xác nhận không còn nguồn ghi khác. Bài thử không cấp quyền này và không khôi phục runtime từ đầu.
+**Kiểm toàn vẹn không xác nhận nguồn gốc hay độ mới.** Nếu cả bộ cũ khớp hash cũ, CLI và API vẫn có thể trả đúng báo cáo trong khi gateway thiếu giao dịch. Chỉ đọc số liệu như quan sát tại mốc đó.
+
+### Đối chiếu hai mốc trên fixture
+
+Trong [bài thử](../tests/test_offline_restore.py), sau khi đóng writer và **trước** mỗi lần sao lưu, đọc các hàng của cả bốn sổ từ nguồn và giữ riêng trong bộ nhớ ngoài bộ tệp. Đối chiếu bản đã kiểm hash bằng kết nối chỉ đọc. Cặp mốc này chỉ dùng cho kịch bản đã biết trước, trong đó các thay đổi giữa hai lần chụp đều là thêm hàng. Không dùng thứ tự `rowid` như đồng hồ giao dịch chung.
+
+- `match` cho biết các hàng trùng với lần đọc nguồn thứ hai.
+- `known-prefix` cho biết trùng với lần đọc thứ nhất, thiếu phần đã thấy ở lần thứ hai. Kết quả này chỉ áp dụng khi khớp toàn bộ mốc cũ.
+- `missing` cho biết không có mốc tham chiếu. Độ mới chưa biết.
+- `conflict` báo mâu thuẫn trong cặp mốc hoặc với nội dung bản sao. Giữ nguyên các bản để điều tra, không tự chọn bản có nhiều hàng hơn.
+
+Cả bốn kết quả đều **chỉ để kiểm tra**. Mốc tách khỏi manifest nhưng cùng nguồn và cùng tiến trình tạo fixture. Không phát hiện được việc nguồn đã thiếu dữ liệu trước lúc đọc, cả hai mốc cùng bị thay thế hoặc một writer khác tiếp tục ghi. Cần xác thực nguồn, đối soát giao dịch cuối của từng sổ và kiểm soát nguồn ghi duy nhất trước khi cân nhắc cấp lại quyền. Bài thử chưa phục hồi runtime từ đầu.
 
 ## Watchdog cho adapter mô phỏng
 
@@ -31,7 +42,11 @@ Giữ tương thích với callback Python cũ cho test tin cậy cần thao tá
 
 ### Khi cha mất trong lúc gọi adapter
 
-Trên sổ tệp, cha đã nhả khóa ghi SQLite trước khi gọi. `BEGIN IMMEDIATE` thành công không chứng minh worker đã dừng. Worker fixture kế thừa một descriptor chỉ đọc của tệp `.workers`, dùng chung khóa `flock` với cha. Nếu cha mất vì SIGKILL, watchdog một giây cũng mất. Worker treo có alarm sáu giây tính từ khi vào hàm trả lời. Alarm không bao phủ thời gian khởi động Python và không đảm bảo lịch chạy của hệ điều hành.
+Trên sổ tệp, cha đã nhả khóa ghi SQLite trước khi gọi. `BEGIN IMMEDIATE` thành công không chứng minh worker đã dừng. Nếu cha mất vì SIGKILL, watchdog một giây cũng mất.
+
+Trong bản sửa đang chờ chạy thử Linux, tiến trình khởi động Python đặt lại và bỏ chặn SIGALRM, đặt alarm sáu giây rồi báo sẵn sàng. Cha chỉ gửi descriptor chỉ đọc của `.workers` qua cặp socket Unix cục bộ sau tín hiệu này. Descriptor trong lúc chuyển và sau khi nhận cùng tham chiếu lần mở tệp đang giữ khóa `flock`. Tiến trình nhận đóng kênh, phục hồi stdin và dùng `execv` nạp worker với cùng PID và alarm còn lại. Không đặt lại hạn khi vào hàm trả lời. Sổ trong RAM dùng tín hiệu tiếp tục riêng, không có khóa tệp hay phục hồi sau crash.
+
+Alarm bao phủ lúc nạp Python **của worker**. Nếu chính trình khởi động tối thiểu treo trước alarm và cha cũng mất, nó có thể còn sống nhưng chưa nhận khóa và chưa được phép chạy worker. Khi kênh đóng trước khi có tín hiệu hợp lệ, trình khởi động phải thoát. Không có bảo đảm về lịch chạy, tiến trình bị dừng bằng SIGSTOP hay chờ I/O không ngắt được.
 
 1. Ngừng gửi việc, giữ nguyên DB gốc và tệp khóa. Kiểm tra `pending` và tiền, lượt đang giữ. Dù pipe đã có dòng `unused`, chưa có kết quả cuối nếu cha chưa xác nhận worker thoát hợp lệ và ghi trạng thái.
 2. Nếu `recover` báo `BlockingIOError`, có tiến trình còn giữ khóa. Không ép mở, thay tệp khóa hay chuyển sang bản sao để quyết toán. Chờ xác minh worker kết thúc. Không dùng số giây đã trôi qua làm bằng chứng.

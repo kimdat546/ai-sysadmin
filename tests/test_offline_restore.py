@@ -201,6 +201,46 @@ print(json.dumps(runpy.run_path(sys.argv[1])["inspect_application"]()))
     return json.loads(result.stdout)
 
 
+# Fixed public fixture tables, including the history allocation counter.
+TABLES = (("resources",), ("decisions", "sqlite_sequence"), ("receipts", "audit"),
+          ("periods", "attempts"))
+
+
+def transaction_rows(root):
+    rows = []
+    for name, tables in zip(DATABASES, TABLES, strict=True):
+        with reader(root / name) as db:
+            db.execute("BEGIN")
+            assert set(db.execute("SELECT name FROM sqlite_schema WHERE type='table'")) == {
+                (table,) for table in tables}
+            for table in tables:
+                rows.append(tuple(db.execute(f"SELECT rowid, * FROM {table} ORDER BY rowid")))
+            assert db.total_changes == 0
+    return tuple(rows)
+
+
+@dataclass(frozen=True)
+class Reference:
+    early: tuple
+    latest: tuple
+
+
+def compare_checkpoint(root, reference):
+    """Only compare with observed quiescent cuts. No evidence of exclusive writership."""
+    if reference is None:
+        return "missing"
+    early, latest = reference.early, reference.latest
+    if (len(early) != sum(map(len, TABLES)) or len(latest) != len(early)
+            or early == latest or any(old != new[:len(old)] for old, new in zip(early, latest))):
+        return "conflict"
+    actual = transaction_rows(root)
+    if actual == latest:
+        return "match"
+    if actual == early:
+        return "known-prefix"
+    return "conflict"
+
+
 @dataclass(frozen=True)
 class Checkpoints:
     early: Path
@@ -209,6 +249,7 @@ class Checkpoints:
     sealed: dict
     cli: tuple
     application: dict
+    reference: Reference
 
 
 @pytest.fixture(scope="module")
@@ -235,6 +276,7 @@ def checkpoints(workspace):
                                      allowed=True, expires=end) for route in drill.OFFERS.values())
         gateway.register(db, gateway.Period(id="one", source="fixture", start=START, end=end,
                                             observed_at=START, budget_microusd=6, offers=offers))
+    prefix = transaction_rows(source)
     old = copy_state(source, early, files)
 
     # Advance two independent ledgers between quiescent checkpoints.
@@ -258,10 +300,71 @@ def checkpoints(workspace):
     expected = inspect_cli(source)
     original = probe(source)
     assert original["report"] == expected[0]
+    reference = Reference(prefix, transaction_rows(source))
     sealed = copy_state(source, backup, files)
     assert old[GATEWAY] != sealed[GATEWAY] and old["drill.sqlite"] != sealed["drill.sqlite"]
     source.rename(workspace / "unavailable")
-    return Checkpoints(early, old, backup, sealed, expected, original)
+    return Checkpoints(early, old, backup, sealed, expected, original, reference)
+
+
+@pytest.mark.parametrize("case, expected", [
+    ("latest", "match"), ("early", "known-prefix"), ("missing", "missing"),
+    ("reversed", "conflict"), ("mixed", "conflict"), ("changed", "conflict"),
+    ("changed-latest", "conflict"), ("missing-table", "conflict"),
+])
+def test_independent_reference(workspace, checkpoints, monkeypatch, case, expected):
+    source, hashes = checkpoints.backup, checkpoints.sealed
+    reference = checkpoints.reference
+    if case == "early":
+        source, hashes = checkpoints.early, checkpoints.old
+    elif case == "missing":
+        reference = None
+    elif case == "reversed":
+        reference = Reference(reference.latest, reference.early)
+    elif case == "missing-table":
+        reference = Reference(reference.early, reference.latest[:-1])
+    elif case == "changed-latest":
+        # Only change the independent observation. Keep the original sealed target.
+        attempts = reference.latest[-1]
+        changed = tuple((*row[:-1], "unused") if row[1] == "paid" else row for row in attempts)
+        assert changed != attempts and not reference.early[-1]
+        reference = Reference(reference.early, (*reference.latest[:-1], changed))
+        assert tuple(map(len, reference.latest)) == tuple(map(len, checkpoints.reference.latest))
+    elif case in ("changed", "mixed"):
+        source = workspace / ("candidate-" + case)
+        shutil.copytree(checkpoints.backup, source)
+        if case == "mixed":
+            shutil.copyfile(checkpoints.early / GATEWAY, source / GATEWAY)
+        else:
+            # Prepare a separately sealed counterexample before read-only inspection.
+            with closing(sqlite3.connect(source / GATEWAY)) as db, db:
+                assert db.execute("UPDATE attempts SET state='unused' WHERE request='paid'").rowcount == 1
+            assert tuple(map(len, transaction_rows(source))) == tuple(map(len, reference.latest))
+        hashes = manifest(source, hashes)
+
+    target = workspace / ("inspection-" + case)
+    connect = sqlite3.connect
+    opened = []
+
+    def read_only(uri, **kwargs):
+        assert kwargs.get("uri") and uri.endswith("?mode=ro")
+        opened.append(uri)
+        return connect(uri, **kwargs)
+
+    adapter = Mock(side_effect=AssertionError("unexpected dispatch"))
+    monkeypatch.setattr(sqlite3, "connect", read_only)
+    monkeypatch.setattr(gateway.FixtureAdapter, "__call__", adapter)
+    monkeypatch.setattr(gateway, "simulate", adapter)
+    restore(source, target, hashes)
+    opened.clear()
+    assert compare_checkpoint(target, reference) == expected
+    if case in ("missing", "reversed", "missing-table"):
+        assert opened == []
+    else:
+        assert opened == [(target / name).resolve().as_uri() + "?mode=ro" for name in DATABASES]
+    adapter.assert_not_called()
+    verify(target, hashes)
+    verify(source, hashes)
 
 
 def test_restore_application(workspace, checkpoints, monkeypatch):

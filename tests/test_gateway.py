@@ -13,7 +13,7 @@ import subprocess
 import sys
 from threading import Barrier, Event
 from time import monotonic
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 
@@ -744,8 +744,8 @@ def children(monkeypatch):
     launched = []
     spawn = worker._spawn
 
-    def record(case):
-        child = spawn(case)
+    def record(case, deadline):
+        child = spawn(case, deadline)
         launched.append(child)
         return child
 
@@ -757,7 +757,43 @@ def children(monkeypatch):
             os.waitpid(child.pid, os.WNOHANG)
 
 
+def _assert_cleaned_up(db, child):
+    assert child.returncode == -signal.SIGKILL and child.stdout.closed
+    with pytest.raises(ChildProcessError):
+        os.waitpid(child.pid, os.WNOHANG)
+    with g._workers(db, recovery=True):
+        pass
+
+
 class TestFixtureWatchdog:
+    def test_guard_send_failure_after_ready(self, tmp_path, monkeypatch):
+        launch = subprocess.Popen
+        launched = []
+
+        def record(*args, **kwargs):
+            child = launch(*args, **kwargs)
+            launched.append(child)
+            return child
+
+        send = Mock(side_effect=OSError("synthetic guard transfer failure"))
+        monkeypatch.setattr(subprocess, "Popen", record)
+        monkeypatch.setattr(worker.socket, "send_fds", send)
+        replay = Mock(return_value=g.Result.USED)
+        with closing(sqlite3.connect(tmp_path / "ledger.sqlite")) as db:
+            g.initialize(db)
+            g.register(db, period(offer(API)))
+            result = run(db, task())
+            child, = launched
+            _assert_cleaned_up(db, child)
+            send.assert_called_once_with(ANY, [b"G"], [ANY])
+            assert send.call_args.args[0].fileno() == -1
+            assert result["outcome"] == "unknown"
+            assert g.pending(db) == [("unknown", result["attempt"])]
+            assert run(db, task(), replay) == result
+            assert run(db, task("other"), replay)["outcome"] == "no_route"
+            replay.assert_not_called()
+            check_usage(db, held=1)
+
     @pytest.mark.parametrize("case,exit_code", [
         (g.FixtureCase.HANG, -signal.SIGKILL),
         (g.FixtureCase.LATE, -signal.SIGKILL),
@@ -827,8 +863,8 @@ class TestFixtureWatchdog:
         path = tmp_path / "interrupted.sqlite"
         spawn = worker._spawn
 
-        def interrupt_wait(case):
-            child = spawn(case)
+        def interrupt_wait(case, deadline):
+            child = spawn(case, deadline)
             wait = child.wait
 
             def interrupt(timeout=None):
@@ -929,7 +965,7 @@ class TestFixtureWatchdog:
         result = run(db, task())
         assert result["outcome"] == "unknown" and run(db, task()) == result
         check_usage(db, held=1)
-        spawn.assert_called_once_with(g.FixtureCase.USED)
+        spawn.assert_called_once_with(g.FixtureCase.USED, ANY)
         assert not children
 
     def test_no_free_form_worker_input(self, children):
@@ -951,23 +987,52 @@ def _fixture_process(entry, path, scenario):
     return [sys.executable, "-B", "-c", script, str(Path(__file__).resolve()), str(path), scenario]
 
 
+def _linux_driver(entry, path, scenario):
+    # Keep the session leader unreaped until timeout cleanup has targeted its group.
+    with subprocess.Popen(_fixture_process(entry, path, scenario), start_new_session=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as driver:
+        try:
+            output, errors = driver.communicate(timeout=20)
+        except BaseException:
+            if driver.returncode is None:
+                os.killpg(driver.pid, signal.SIGKILL)
+            raise
+        assert driver.returncode == 0, errors
+        return output
+
+
+def _stall_args(case):
+    # Substitute only the final interpreter payload, before any worker imports.
+    return ["-c", "import os, time; os.write(1, b'started'); time.sleep(12)", case.value]
+
+
 def _dispatch_until_killed(path, scenario):
     """Park only the fixture parent at its first wait, after real worker output."""
     spawn = worker._spawn
 
-    def observe(case):
-        if scenario == "control":
+    startup = scenario.startswith("startup-")
+    if startup:
+        worker._worker_args = _stall_args
+
+    def observe(case, deadline):
+        if scenario == "startup-legacy":
+            child = subprocess.Popen(
+                [sys.executable, "-I", "-B", *_stall_args(case)], cwd="/", env={},
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                pass_fds=(worker._dispatch.guard,), bufsize=0)
+        elif scenario == "control":
             # Recreate the old descriptor boundary without changing recovery.
             with worker.inherit_guard(None):
-                child = spawn(case)
+                child = spawn(case, deadline)
         else:
-            child = spawn(case)
+            child = spawn(case, deadline)
         wait = child.wait
 
         def rendezvous(timeout=None):
             child.wait = wait
             assert select.select([child.stdout], [], [], 2)[0]
-            assert child.stdout.read(7) == b"unused\n" and child.poll() is None
+            assert child.stdout.read(7) == (b"started" if startup else b"unused\n")
+            assert child.poll() is None
             print(child.pid, flush=True)
             select.select([sys.stdin], [], [], 3)  # EOF or timeout also triggers cleanup.
             raise AssertionError("fixture parent survived the rendezvous")
@@ -976,7 +1041,7 @@ def _dispatch_until_killed(path, scenario):
         return child
 
     worker._spawn = observe
-    route = LOCAL if scenario == "free" else API
+    route = LOCAL if scenario in ("free", "startup-free") else API
     if route == LOCAL:
         # Exercise an ignored and blocked alarm inherited across exec.
         signal.signal(signal.SIGALRM, signal.SIG_IGN)
@@ -1019,14 +1084,19 @@ def _adopt_fixture(path, scenario):
                             assert select.select([pidfd], [], [], 2)[0]
                 finally:
                     os.close(pidfd)
-            # Drain even on failure before the handshake (worker alarm, outer timeout).
+            # After parent.wait even a worker lost before PID publication is ours.
+            me = os.getpid()
+            for raw in Path(f"/proc/{me}/task/{me}/children").read_text().split():
+                adopted = int(raw)
+                if os.waitpid(adopted, os.WNOHANG) == (0, 0):
+                    os.kill(adopted, signal.SIGKILL)  # unreaped direct child
+                    os.waitpid(adopted, 0)
             with pytest.raises(ChildProcessError):
-                while True:
-                    os.waitpid(-1, 0)
+                os.waitpid(-1, os.WNOHANG)
 
 
 def _check_parent_loss(path, scenario):
-    route = LOCAL if scenario == "free" else API
+    route = LOCAL if scenario in ("free", "startup-free") else API
     job = task(routes=(route,))
     replay = Mock(return_value=g.Result.USED)
     with _adopt_fixture(path, scenario) as (parent, pid, pidfd), closing(
@@ -1067,11 +1137,19 @@ def _check_parent_loss(path, scenario):
             with pytest.raises(PermissionError):
                 g.recover(copy, proof)
         assert not select.select([pidfd], [], [], 0)[0]
+        if scenario == "startup-legacy":
+            assert not select.select([pidfd], [], [], 6.3)[0]
+            with pytest.raises(BlockingIOError):
+                g.recover(db, proof)
+            signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+            expected_signal = signal.SIGKILL
+        else:
+            expected_signal = signal.SIGALRM
         assert select.select([pidfd], [], [], 8)[0]
         elapsed = monotonic() - lost
         assert 3 < elapsed < 8
         adopted, status = os.waitpid(pid, 0)
-        assert adopted == pid and os.waitstatus_to_exitcode(status) == -signal.SIGALRM
+        assert adopted == pid and os.waitstatus_to_exitcode(status) == -expected_signal
         with pytest.raises(ChildProcessError):
             os.waitpid(-1, os.WNOHANG)
 
@@ -1094,10 +1172,8 @@ def _check_parent_loss(path, scenario):
                     reason="Linux subreaper and pidfd required")
 @pytest.mark.parametrize("scenario", ["control", "paid", "free"])
 def test_parent_sigkill(tmp_path, scenario, record_property):
-    driver = subprocess.run(_fixture_process("_check_parent_loss", tmp_path / "ledger.sqlite", scenario),
-                            timeout=20, capture_output=True, text=True)
-    assert driver.returncode == 0, driver.stderr
-    record_property("orphan_seconds_" + scenario, float(driver.stdout))
+    output = _linux_driver("_check_parent_loss", tmp_path / "ledger.sqlite", scenario)
+    record_property("orphan_seconds_" + scenario, float(output))
 
 
 def _interrupt_driver(path, scenario):
@@ -1112,6 +1188,109 @@ def _interrupt_driver(path, scenario):
 @pytest.mark.skipif(sys.platform != "linux" or not hasattr(os, "pidfd_open"),
                     reason="Linux subreaper and pidfd required")
 def test_parent_sigkill_cleanup_on_error(tmp_path):
-    driver = subprocess.run(_fixture_process("_interrupt_driver", tmp_path / "ledger.sqlite", "cleanup"),
-                            timeout=20, capture_output=True, text=True)
-    assert driver.returncode == 0, driver.stderr
+    _linux_driver("_interrupt_driver", tmp_path / "ledger.sqlite", "cleanup")
+
+
+def _live_startup(path, scenario):
+    route = LOCAL if scenario == "live-free" else API
+    job = task(routes=(route,))
+    worker._worker_args = _stall_args
+    spawn = worker._spawn
+    launched = []
+
+    def observe(case, deadline):
+        child = spawn(case, deadline)
+        launched.append(child)
+        wait = child.wait
+
+        def inspect(timeout=None):
+            child.wait = wait
+            try:
+                return wait(timeout)
+            except subprocess.TimeoutExpired:
+                os.set_blocking(child.stdout.fileno(), False)
+                marker.append(child.stdout.read(7))
+                raise
+
+        child.wait = inspect
+        return child
+
+    marker = []
+    worker._spawn = observe
+    replay = Mock(return_value=g.Result.USED)
+    with closing(sqlite3.connect(path)) as db:
+        g.initialize(db)
+        g.register(db, period(offer(route, remaining_calls=1 if route == LOCAL else 2),
+                              budget_microusd=route.cost_per_call_microusd))
+        started = monotonic()
+        result = run(db, job, g.FixtureAdapter())
+        assert 0.9 <= monotonic() - started < 2.8
+        child, = launched
+        _assert_cleaned_up(db, child)
+        assert marker == [b"started"]
+        assert result["outcome"] == "unknown"
+        attempt = result["attempt"]
+        assert g.pending(db) == [("unknown", attempt)]
+        assert run(db, job, replay) == result
+        assert run(db, task("other", (route,)), replay)["outcome"] == "no_route"
+        check_usage(db, held=1, route=route)
+        g.reconcile(db, attempt, g.Result.USED)
+        changes = db.total_changes
+        g.reconcile(db, attempt, g.Result.USED)
+        with pytest.raises(ValueError, match="unmatched"):
+            g.reconcile(db, attempt, g.Result.UNUSED)
+        with pytest.raises(ValueError, match="unmatched"):
+            g.recover(db, receipt(attempt, 0))
+        assert db.total_changes == changes and not g.pending(db)
+        check_usage(db, used=1, route=route)
+        assert run(db, job, replay)["outcome"] == "used"
+        replay.assert_not_called()
+
+
+def _before_ready(path, scenario):
+    # Stall before the alarm and verify there is no guard to strand.
+    worker._BOOTSTRAP = "import os, time; os.write(1, b'waiting'); time.sleep(12)"
+    launch = subprocess.Popen
+    children = []
+    observed = []
+
+    def inspect(*args, **kwargs):
+        child = launch(*args, **kwargs)
+        children.append(child)
+        try:
+            assert select.select([child.stdout], [], [], 0.8)[0]
+            assert child.stdout.read(7) == b"waiting"
+            handles = Path(f"/proc/{child.pid}/fd")
+            observed.append({int(p.name) for p in handles.iterdir()})
+            return child
+        except BaseException:
+            with child:
+                child.kill()
+            raise
+
+    subprocess.Popen = inspect
+    with path.open("wb") as guard, worker.inherit_guard(guard.fileno()):
+        start = monotonic()
+        assert worker.run(g.FixtureCase.USED) == "unknown"
+        assert 0.9 <= monotonic() - start < 2.8
+    child, = children
+    assert observed == [{0, 1, 2}]
+    assert child.returncode == -signal.SIGKILL and child.stdout.closed
+    with pytest.raises(ChildProcessError):
+        os.waitpid(child.pid, os.WNOHANG)
+
+
+# Separate Linux group: pytest -k startup_watchdog
+@pytest.mark.skipif(sys.platform != "linux" or not hasattr(os, "pidfd_open"),
+                    reason="Linux subreaper and pidfd required")
+@pytest.mark.parametrize("scenario", ["startup-legacy", "startup-paid", "startup-free",
+                                      "live-paid", "live-free", "before-ready"])
+def test_startup_watchdog(tmp_path, scenario, record_property):
+    if scenario == "before-ready":
+        _linux_driver("_before_ready", tmp_path / "guard", scenario)
+        return
+    live = scenario.startswith("live-")
+    output = _linux_driver("_live_startup" if live else "_check_parent_loss",
+                           tmp_path / "ledger.sqlite", scenario)
+    if not live:
+        record_property("orphan_seconds_" + scenario, float(output))
