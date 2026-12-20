@@ -105,3 +105,14 @@ def test_embedded_tag(toy, hint):
     toy[0][A]["facts"].append(hint)
     with pytest.raises(ValueError):
         h.validate(*toy)
+
+
+def test_blind_projection(toy):
+    from evaluations.blind import check, frame
+
+    questions, families, _ = toy
+    assert check(questions, families) == 2
+    assert h.model_input(questions[A]) in frame(questions[A])
+    for hint in [B, families[B], "executed", "<|im_end|>", "/no_think"]:
+        with pytest.raises(ValueError):
+            check({**questions, A: dict(question="?", facts=[hint])}, families)

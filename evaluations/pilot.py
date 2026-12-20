@@ -238,6 +238,11 @@ def run(model, tool, prompt, flags, base, stats, context=CONTEXT):
                 base["swap"] = min(base["swap"], current["swap"])
             sampled = time.monotonic_ns()
             _record_sample(stats, tick, polling, drained, sampled)
+            if not done and len(stats["child"]) >= 2:
+                delta = observed - stats["child"][-2]["monotonic_ns"]
+                if delta > LAG_NS:
+                    stats.update(lag_phase="rss", rss_gap_ms=delta / 1e6)
+                    raise RuntimeError("monitor lag")
             # Charge bookkeeping to this same tick. Even sleep(0) can yield.
             ready = time.monotonic_ns()
             requested = 0 if done else max(0, PERIOD_NS - (ready - tick))

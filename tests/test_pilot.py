@@ -510,3 +510,9 @@ def test_repack_completion(monkeypatch, tmp_path, capsys, enabled, error):
         proc.wait.assert_called_once()
         proc.stdout.close.assert_called_once()
         proc.stderr.close.assert_called_once()
+
+
+def test_rss_gap_even_when_ticks_on_time(monkeypatch):
+    stats, _ = exercise(monkeypatch, live=True, second_probe=145, reason="monitor lag")
+    assert stats["lag_phase"] == "rss"
+    assert stats["rss_gap_ms"] == 205
