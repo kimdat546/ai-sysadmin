@@ -201,3 +201,7 @@ Từ 130ae2a qua 738f438 và e883015. [Handoff và ngưỡng](docs/sessions/2026
 ## 20/12 ICT · SYS-013/014 Docker Cloud ARM64
 
 Từ ce8982e trên feat/e480-pilot. [Handoff cloud và bằng chứng](docs/sessions/2026-12-20-cloud-arm64.md). Đã kiểm tra riêng trần microVM và giới hạn worker, 10/10 test đạt trong shell. Qwen3-1.7B Q4_K_M sinh được văn bản ở smoke và cả sáu câu công khai, đúng ý 4/6, đạt trọn 0/6. Giữ nguyên kết quả Mac, không mở đề kín. Xác nhận stopped 21:19:40, TTL tạm ngừng. Ước phí compute cộng dồn 0,0552 USD, chưa đối soát. Không tự resume. Chưa nghiệm thu hoặc mở quyền Infrastructure.
+
+## 20/12 ICT · SYS-013/014 đối chiếu replay cloud
+
+Từ d719465, [đăng ký trước](evaluations/2026-12-20-cloud-plan.md) tại 2f5fe64. [Handoff](docs/sessions/2026-12-20-cloud-consult.md). Điểm thô 4/6 đúng ý, 0/6 trọn, giữ nguyên. Replay qua consult có 0 phản hồi model được nhận, 3 trích dự phòng và 3 từ chối trước gọi. Hai template khớp 12 khung mỗi bản. Test biến thể lỗi trước suy luận, chưa có điểm mới. Bản sửa nhận dạng “phải” và thử nghiệm chưa chạy lại nằm trong cây làm việc. Máy stopped 21:28:30, TTL paused, ước phí tích lũy 0,0717 USD. Hết quyền resume của lượt này.

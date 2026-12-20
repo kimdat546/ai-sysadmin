@@ -193,3 +193,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · [SYS-015/016](docs/sessions/2026-12-20-incidents.md) dùng chung chẩn đoán cho câu hỏi sự cố và chọn máy, phân biệt giả thuyết với số đo, chặn nguồn trộn lẫn, ẩn quyền và giá quá hạn. 880 test đạt.
 
 - 20/12 ICT · [SYS-013/014](docs/sessions/2026-12-20-cloud-arm64.md) thêm runner sbx shell Linux ARM64 riêng và 10 test đã chạy trong microVM. Kiểm tra cgroup, digest, worker một CPU, namespace mạng, seccomp, rlimit, giám sát và thu hồi. Smoke Qwen3-1.7B sinh được văn bản. Sáu câu công khai đạt trọn 0/6. Không sửa runner local.
+
+- 20/12 ICT · [SYS-013/014](docs/sessions/2026-12-20-cloud-consult.md) ghim phản hồi cloud và đối chiếu câu hỏi, nguồn, frame khi replay qua consult. Tách model trực tiếp, trích dự phòng và từ chối trước gọi. Test biến thể dừng lượt trước suy luận.

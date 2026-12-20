@@ -102,3 +102,5 @@ SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/
 - 20/12 ICT · [SYS-015/016](docs/sessions/2026-12-20-incidents.md) chốt 31 ca công khai giả lập theo đặc tả. Baseline 130ae2a khớp 23/31, thiếu 8 nhãn.
 
 - 20/12 ICT · [SYS-013/014 Cloud ARM64](docs/sessions/2026-12-20-cloud-arm64.md) có 6/6 đầu ra công khai, 4/6 đúng ý, 0/6 trọn. Cần kiểm lại cách ép trích dẫn và từ chối khi mâu thuẫn hoặc quá hạn bằng quy tắc. Giữ riêng kết quả Mac. Chưa chọn model, chưa duyệt chạy thêm.
+
+- 20/12 ICT · [SYS-013/014 replay cloud](docs/sessions/2026-12-20-cloud-consult.md) còn mở. Kiểm chứng bản sửa “phải”, chạy lại test lỗi, đối chiếu ID tokenizer với completion và thử cấu hình đăng ký trước khi có quyền mới. Không đổi điểm thô, không tự bật máy.
