@@ -121,3 +121,59 @@ def test_private_pipe_overflow():
     with pytest.raises(RuntimeError):
         with r.p.worker_input("x" * 2_000_000):
             pytest.fail("partial private payload")
+
+
+def test_locked_fixture(tmp_path, monkeypatch):
+    import fcntl
+    import hashlib
+
+    root = tmp_path / "toy"
+    root.mkdir()
+    keys = [format(i, "016x") for i in range(12)]
+    questions = {k: dict(question=f"Toy {i}?", facts=["Toy."]) for i, k in enumerate(keys)}
+    families = {k: "toy-" + chr(97 + i) for i, k in enumerate(keys)}
+    lock = {}
+    for name, value in zip(r.h.FILES, (questions, families, dict.fromkeys(keys, LABEL))):
+        raw = json.dumps(value).encode()
+        (root / (name + ".json")).write_bytes(raw)
+        lock[name] = hashlib.sha256(raw).hexdigest()
+    manifest = json.dumps(lock).encode()
+    (root / "lock.json").write_bytes(manifest)
+    monkeypatch.setattr(r.h, "ROOT", root)
+    monkeypatch.setattr(r.p, "ROOT", tmp_path)
+    monkeypatch.setattr(r.sys, "platform", "darwin")
+    monkeypatch.setattr(r.sys, "version_info", (3, 12, 13))
+    digest = hashlib.sha256(b"").hexdigest()
+    monkeypatch.setattr(r.p, "MODELS", {"0.6B": ("toy.gguf", digest)})
+    monkeypatch.setattr(r.p, "HASHES", {tmp_path / name: digest for name in ("one", "two")})
+    for path in [*r.p.HASHES, tmp_path / "toy.gguf", tmp_path / "pilot.lock"]:
+        path.touch()
+    clock = []
+    monkeypatch.setattr(r.time, "sleep", clock.append)
+    monkeypatch.setattr(r.time, "monotonic", lambda: sum(clock))
+    samples = []
+    seen = []
+
+    def verify_lock():
+        with (tmp_path / "pilot.lock").open() as stream, pytest.raises(BlockingIOError):
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def sample():
+        verify_lock()
+        samples.append(sum(clock))
+        return dict(load=2, available=5000, pressure=1, swap=1)
+
+    def predict(prompt, base, guard, model):
+        verify_lock()
+        assert len(samples) == 22 and guard.floor == 2 and guard.swap == 1
+        seen.append(prompt)
+        return json.dumps(LABEL)
+
+    monkeypatch.setattr(r.p, "sample", sample)
+    monkeypatch.setattr(r, "infer", predict)
+    result = r.locked_run(2, hashlib.sha256(manifest).digest())
+    assert seen == list(questions.values())
+    assert result["coverage"] == result["total"] == 12
+    assert samples == [*range(11), *range(10, 21)]
+    with (tmp_path / "pilot.lock").open() as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)

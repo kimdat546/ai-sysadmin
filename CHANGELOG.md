@@ -149,3 +149,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · SYS-013/014 còn mở. [Mac 0.6B câu 5](docs/sessions/2026-12-20-mac06-idle5.md) trả lời theo nguồn hết hạn. Hậu kiểm đạt, gap RSS tối đa 199,2145 ms. Đủ 6/6 đầu ra thật, đúng ý 2/6, đạt trọn 0/6.
 
 - 20/12/2026 ICT · [SYS-013/014 Mac 13:17](docs/sessions/2026-12-20-mac13.md) còn mở. Replay consult 6/6, thô 0.6B trọn 0/6. Dừng 1.7B 512 do gap 206,46 ms, phục hồi đạt. Kín chỉ qua preflight, chưa chấm. Rà trễ và cách ly runner trước đo.
+
+- 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac14.md) còn mở. Đã rà gap mac13, hoàn tất một chẩn đoán 1.7B 512 no-repack và phục hồi. Chuẩn 2048 giữ nguyên. Runner kín đạt fixture, cần xác minh stdin và sandbox với binary thật cùng rà độc lập tính duy nhất của dẫn chứng trước đo. Chưa chấm kín.
