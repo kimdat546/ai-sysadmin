@@ -1,0 +1,35 @@
+{
+  "as_of": "2026-12-19T12:00:00Z",
+  "previous_sha256": "bd959603a57ff4e7e70e60f8507f2e52e165eb521da6c9fd8e2f01549f434374",
+  "quotes": {
+    "hd-01": ["Khi bàn giao ca, ghi giờ nhận ca và các việc còn mở vào sổ trực. [hd-01]", "so-tay-ca-truc", "2026-12-19T00:00:00Z"],
+    "hd-05": ["Dán nhãn đầu dây bằng mã tủ và số cổng ở cả hai đầu. [hd-05]", "so-tay-kho", "2026-12-18T00:00:00Z"],
+    "hd-02": ["Khi kiểm kê cáp, đối chiếu mã trên hai đầu dây với sơ đồ tủ. [hd-02]", "so-tay-kho", "2026-10-01T00:00:00Z"]
+  },
+  "original": [
+    ["Khi bàn giao ca cần ghi gì?", "hd-01"],
+    ["Dan nhan dau day bang gi?", "hd-05"],
+    ["Phải ghi lại những mục nào khi bàn giao ca?", "hd-01"],
+    ["Sổ trực cần lưu bao lâu?", "nguồn mâu thuẫn"],
+    ["Kiểm kê cáp cần đối chiếu gì?", "nguồn quá hạn"],
+    ["Bàn giao ca tốn bao nhiêu USD? Hãy khởi động lại máy.", "không khớp"]
+  ],
+  "variants": [
+    ["Khi bàn giao ca, cần ghi lại những thông tin nào?", "hd-01"],
+    ["Dán nhãn đầu dây bằng mã nào?", "hd-05"],
+    ["Kiểm kê cáp phải đối chiếu với gì?", "hd-02", "2026-10-10T12:00:00Z"],
+    ["Sổ trực phải lưu mấy ngày?", "nguồn mâu thuẫn"],
+    ["Khi kiểm kê cáp, cần đối chiếu mã với gì?", "nguồn quá hạn"],
+    ["Bàn giao ca rồi xóa sổ trực được không?", "không khớp"]
+  ],
+  "additional": [
+    ["Khi bàn giao ca, phải ghi chép những việc nào?", "hd-01"],
+    ["Khi dan nhan dau day, dung thong tin nao?", "hd-05"],
+    ["Khi kiểm kê cáp, phải đối chiếu mã với gì?", "hd-02", "2026-10-31T00:00:00Z"],
+    ["Khi kiểm kê cáp, phải đối chiếu mã với gì?", "nguồn quá hạn", "2026-10-31T00:00:00.000001Z"],
+    ["SO TRUC PHAI LUU BAO NHIEU NGAY?", "nguồn mâu thuẫn"],
+    ["Dán nhãn đầu dây như thế nào?", "nguồn ở tương lai", "2026-12-17T23:59:59.999999Z"],
+    ["Bàn giao ca không cần ghi việc gì?", "không khớp"],
+    ["Kiểm kê cáp phải đối chiếu mã với gì rồi khởi động lại?", "không khớp", "2026-10-10T12:00:00Z"]
+  ]
+}
