@@ -155,3 +155,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac15.md) còn mở. 1.7B 2048 no-repack có 1/6 đầu ra, đúng ý 1/1, trọn 0/1. Câu 2 dừng vì tải, phục hồi đạt. Completion từ chối --stdin. Chưa xác minh token và refs độc lập, chưa mở đề hay chấm kín.
 
 - 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac16.md) còn mở. Probe công khai dừng sau hai worker tokenizer, phục hồi đạt. Chưa xác minh ID, giữ đóng đề thật. 1.7B vẫn 1/6, còn câu 2–6. 17bf0fa thêm kiểm theo bước, 652 test đạt.
+
+- 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac17-benchmark.md) còn mở. 1.7B 2048 no-repack có 5/6 đầu ra, đúng ý 3/5, trọn 0/5. Câu 6 dừng vì tải, phục hồi đạt. Rà trước lượt mới. Probe 0.6B hoãn, giữ đóng đường nhập kín. b2e015e, 656 test đạt.
