@@ -78,7 +78,7 @@ def test_synthetic_fallback(output):
     review = consult("Khi dán nhãn đầu dây, cần ghi mã gì?", NOW, responder)
     responder.assert_called_once()
     assert review.called and review.final.kind == "quote"
-    assert review.final.text == passage.excerpt
+    assert review.final.text == f"{passage.excerpt} [{passage.id}]"
     assert review.final.id == passage.id and review.final.source_ref == passage.source_ref
     assert review.final.observed_at == "2026-12-18T00:00:00Z"
     assert review.final.as_of == "2026-12-19T12:00:00+00:00"
@@ -120,7 +120,8 @@ def test_correct_paraphrase_still_requires_exact_quote(question, source, answer)
     assert result.raw == answer
     assert result.final.kind == "quote" and result.final.id == source
     assert answer != result.final.text
-    exact = f"{result.final.text} [{source}]"
+    exact = result.final.text
+    assert exact.endswith(f" [{source}]")
     assert consult(question, NOW, lambda _: exact).final.kind == "model"
     assert consult(question, NOW, lambda _: exact + ".").final.kind == "quote"
 
@@ -135,3 +136,16 @@ def test_public_variant_skipped(question, reason):
     result = consult(question, NOW, lambda _: pytest.fail("unexpected call"))
     assert not result.called and result.final.kind == "abstain"
     assert result.final.reason == reason
+
+
+def test_public_display_and_raw_separation():
+    from evaluations.pilot import QUESTIONS
+
+    expected = [
+        "Khi bàn giao ca, ghi giờ nhận ca và các việc còn mở vào sổ trực. [hd-01]",
+        "Dán nhãn đầu dây bằng mã tủ và số cổng ở cả hai đầu. [hd-05]",
+    ]
+    expected += [expected[0]] + ["Thiếu căn cứ"] * 3
+    for reviews in (replay(), [consult(q, NOW) for q in QUESTIONS]):
+        assert [r.final.text for r in reviews] == expected
+        assert all(not r.called and r.raw is None for r in reviews[3:])

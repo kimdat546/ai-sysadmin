@@ -41,6 +41,9 @@ def consult(question: str, now: str, respond: Callable[[str], str] | None = None
         return Final(kind, text, reason, instant, passage["id"],
                      passage["source_ref"], passage["observed_at"])
 
+    def cited(passage):
+        return f"{passage['excerpt']} [{passage['id']}]"
+
     # Only exact extractive answers are verifiable here. Never repair a citation.
     raw = None
     reason = "no_responder"
@@ -54,11 +57,11 @@ def consult(question: str, now: str, respond: Callable[[str], str] | None = None
             if type(candidate) is str:
                 raw = candidate
                 for passage in hits:
-                    if raw == f"{passage['excerpt']} [{passage['id']}]":
+                    if raw == cited(passage):
                         return Review(sourced("model", raw, passage), True, raw)
 
     passage = hits[0]
-    return Review(sourced("quote", passage["excerpt"], passage, reason),
+    return Review(sourced("quote", cited(passage), passage, reason),
                   respond is not None, raw)
 
 
