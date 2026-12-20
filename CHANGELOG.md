@@ -217,3 +217,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 20/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-20-parent-loss.md) giữ khóa phục hồi khi cha bị SIGKILL và worker fixture vẫn sống. 299 test chọn lọc đạt trên ARM64, gồm 5 ca mới và hồi quy phục hồi bốn DB.
 
 - 21/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-21-worker-startup.md) chuyển khóa sau khi đặt alarm trước exec worker. Thêm đối chứng khởi động, lỗi chuyển khóa và so hai mốc giao dịch ngoài bản sao. Chỉ kiểm tĩnh, chưa chạy pytest vì chưa đủ điều kiện bật VM.
+
+- 21/12 ICT · [Kiểm tra trước lượt Linux](docs/sessions/2026-12-21-linux-preflight.md) làm rõ phạm vi tạm dừng và điều kiện chi phí. Ghi hash gói 95f2010 cùng 20 wheel và rủi ro dọn tiến trình khác session. Không bật VM, không chạy test.

@@ -30,7 +30,9 @@ Mỗi ticket triển khai live phải ghi rõ prerequisite từ infrastructure. 
 
 ## Lịch sử theo lượt
 
-Các việc tiếp theo bên dưới phản ánh thời điểm từng lượt. Xem [handoff hiện hành](docs/sessions/2026-12-20-evidence-review.md) trước khi tiếp tục.
+- 21/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-21-linux-preflight.md) có gói Linux đã kiểm hash, chưa đủ chứng cứ credit để bật máy. Khi đủ điều kiện, kiểm thu hồi driver khác session, bổ sung đối chứng EOF và lỗi exec, chạy hồi quy gateway, drill và bốn DB.
+
+Các việc tiếp theo bên dưới phản ánh thời điểm từng lượt. Xem [handoff hiện hành](docs/sessions/2026-12-21-linux-preflight.md) trước khi tiếp tục.
 
 SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/sessions/2026-12-20-e480-envelope.md).
 

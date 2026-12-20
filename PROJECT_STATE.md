@@ -1,5 +1,11 @@
 # Project state
-## Hiện hành 21/12/2026 ICT · SYS-017/019/020 chờ kiểm chứng Linux
+## Hiện hành 21/12/2026 ICT · SYS-017/019/020 chờ bằng chứng billing
+
+Trên feat/e480-pilot từ c1ff127, mã vẫn tại 95f2010. [Handoff và hash gói Linux](docs/sessions/2026-12-21-linux-preflight.md). Rà Infrastructure main 5f7cb3a cho thấy tạm dừng bộ điều phối Docker/MCP, chưa thấy cấm riêng việc dùng thủ công máy đã duyệt. Vẫn thiếu xác nhận tài khoản, credit compute hợp lệ, hạn và khả năng chi trả toàn bộ lượt bằng credit. Không resume. Kiểm đúng ID stopped và ttl_paused lúc 02:09 ICT. Tổng 1.988 giây, ước 0,3092 USD theo giá cũ, chưa đối soát.
+
+Đã kiểm hash 38 tệp và 20 wheel. Gói cục bộ tách năm nhóm, bổ sung thu hồi driver khác session. Chưa chạy Linux hoặc pytest. Cần kiểm nhánh EOF trước nhận khóa, lỗi exec sau nhận khóa, dọn khi timeout ngoài và hồi quy hai mốc. SYS-017/019/020 và V1.0 còn mở.
+
+## 21/12/2026 ICT · SYS-017/019/020 chờ kiểm chứng Linux
 
 Trên feat/e480-pilot từ 3e614fe, [mã và kế hoạch kiểm chứng tại 95f2010](docs/sessions/2026-12-21-worker-startup.md). Đặt alarm trước exec worker, chuyển khóa sau tín hiệu sẵn sàng. Thêm đối chứng treo khởi động khi cha sống hoặc bị SIGKILL, kiểm giữ tiền và quota kể cả giá 0. Đối chiếu bốn DB chỉ đọc với hai mốc lấy từ nguồn trước sao lưu. Chưa chứng minh nguồn ghi duy nhất.
 
