@@ -1047,22 +1047,20 @@ def _dispatch_until_killed(path, scenario):
         signal.signal(signal.SIGALRM, signal.SIG_IGN)
         signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
     with closing(sqlite3.connect(path)) as db:
-        g.initialize(db)
-        g.register(db, period(offer(route, remaining_calls=1 if route == LOCAL else 2),
-                              budget_microusd=route.cost_per_call_microusd))
+        _startup_ledger(db, route)
         run(db, task(routes=(route,)), g.FixtureAdapter(g.FixtureCase.HANG, g.FixtureCase.HANG))
     raise AssertionError("fixture parent returned")
 
 
 @contextmanager
-def _adopt_fixture(path, scenario):
+def _adopt_fixture(path, scenario, entry="_dispatch_until_killed"):
     """This fresh Linux interpreter owns only the test parent and its one child."""
     import ctypes
 
     # PR_SET_CHILD_SUBREAPER confines adoption to this driver, never pytest or PID 1.
     if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:
         raise RuntimeError("fixture subreaper unavailable")
-    with subprocess.Popen(_fixture_process("_dispatch_until_killed", path, scenario),
+    with subprocess.Popen(_fixture_process(entry, path, scenario),
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as parent:
         pidfd = None
         try:
@@ -1219,9 +1217,7 @@ def _live_startup(path, scenario):
     worker._spawn = observe
     replay = Mock(return_value=g.Result.USED)
     with closing(sqlite3.connect(path)) as db:
-        g.initialize(db)
-        g.register(db, period(offer(route, remaining_calls=1 if route == LOCAL else 2),
-                              budget_microusd=route.cost_per_call_microusd))
+        _startup_ledger(db, route)
         started = monotonic()
         result = run(db, job, g.FixtureAdapter())
         assert 0.9 <= monotonic() - started < 2.8
@@ -1294,3 +1290,180 @@ def test_startup_watchdog(tmp_path, scenario, record_property):
                            tmp_path / "ledger.sqlite", scenario)
     if not live:
         record_property("orphan_seconds_" + scenario, float(output))
+
+
+def _startup_ledger(db, route):
+    g.initialize(db)
+    g.register(db, period(offer(route, remaining_calls=1 if route == LOCAL else 2),
+                          budget_microusd=route.cost_per_call_microusd))
+
+
+def _check_startup_hold(db, route, state, attempt):
+    job = task(routes=(route,))
+    replay = Mock(return_value=g.Result.USED)
+    assert attempt.provider == route.provider
+    assert attempt.estimate_microusd == route.cost_per_call_microusd
+    with g._workers(db, recovery=True):
+        pass
+    with pytest.raises(ValueError, match="unmatched"):
+        if state == "reserved":
+            g.reconcile(db, attempt, g.Result.UNUSED)
+        else:
+            g.recover(db, receipt(attempt, 0))
+    assert g.pending(db) == [(state, attempt)]
+    assert run(db, job, replay) == g._reply(state, attempt)
+    assert run(db, task("other", (route,)), replay)["outcome"] == "no_route"
+    check_usage(db, held=1, route=route)
+
+    def settle(used):
+        if state == "reserved":
+            g.recover(db, receipt(attempt, used))
+        else:
+            g.reconcile(db, attempt, g.Result.USED if used else g.Result.UNUSED)
+
+    settle(1)
+    changes = db.total_changes
+    settle(1)
+    with pytest.raises(ValueError, match="unmatched"):
+        settle(0)
+    assert db.total_changes == changes and not g.pending(db)
+    check_usage(db, used=1, route=route)
+    assert run(db, job, replay)["outcome"] == "used"
+    replay.assert_not_called()
+
+
+def _probe_bootstrap(path):
+    # Observe the actual recvmsg result and leave bootstrap validation intact.
+    hook = f"""
+import errno, fcntl
+marker = {str(path.with_suffix(".marker"))!r}
+guard = {str(path) + ".workers"!r}
+recv, execute = socket.recv_fds, os.execv
+
+def mark(event):
+    with open(marker, "a") as stream:
+        print(os.getpid(), event, file=stream)
+
+def receive(*args):
+    global received
+    result = recv(*args)
+    data, received, flags, _ = result
+    if data == b"" and not received and not flags:
+        mark("EOF")
+    return result
+
+def fail_exec(program, argv):
+    mark("exec")
+    fd, = received
+    assert fd > 2 and os.path.samefile(fd, guard)
+    assert fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDONLY
+    assert os.get_inheritable(fd)
+    assert program == argv[0] == sys.executable
+    try:
+        execute(program, [*argv, "x" * (32 * os.sysconf("SC_PAGE_SIZE"))])
+    except OSError as error:
+        if error.errno == errno.E2BIG:
+            mark("E2BIG")
+        raise
+
+socket.recv_fds = receive
+os.execv = fail_exec
+"""
+    boundary = "with socket.socket(fileno=0) as channel:"
+    worker._BOOTSTRAP = worker._BOOTSTRAP.replace(boundary, hook + boundary)
+
+
+def _record_launches():
+    launch = subprocess.Popen
+    children = []
+
+    def record(*args, **kwargs):
+        child = launch(*args, **kwargs)
+        children.append(child)
+        return child
+
+    subprocess.Popen = record
+    return children
+
+
+def _park_before_guard(path, scenario):
+    _probe_bootstrap(path)
+    children = _record_launches()
+
+    def park(channel, buffers, fds):
+        # _spawn reaches send_fds only after consuming R.
+        child, = children
+        assert buffers == [b"G"] and fds == [worker._dispatch.guard]
+        assert os.path.samefile(fds[0], str(path) + ".workers")
+        assert child.poll() is None
+        print(child.pid, flush=True)
+        select.select([sys.stdin], [], [], 4)
+        pytest.fail("parent survived guard rendezvous")
+
+    worker.socket.send_fds = park
+    route = LOCAL if scenario == "free" else API
+    with closing(sqlite3.connect(path)) as db:
+        _startup_ledger(db, route)
+        run(db, task(routes=(route,)), g.FixtureAdapter())
+    pytest.fail("guard rendezvous missed")
+
+
+def _guard_eof(path, scenario):
+    route = LOCAL if scenario == "free" else API
+    with _adopt_fixture(path, scenario, "_park_before_guard") as (parent, pid, pidfd), closing(
+            sqlite3.connect(path, timeout=0)) as db:
+        (state, attempt), = g.pending(db)
+        assert state == "reserved"
+        with pytest.raises(BlockingIOError):
+            g.recover(db, receipt(attempt, 0))
+        handles = Path(f"/proc/{pid}/fd")
+        assert {p.name for p in handles.iterdir()} == {"0", "1", "2"}
+        assert not select.select([pidfd], [], [], 0)[0]
+        start = monotonic()
+        parent.kill()
+        assert parent.wait(timeout=2) == -signal.SIGKILL
+        assert select.select([pidfd], [], [], 2)[0]
+        assert monotonic() - start < 3
+        adopted, status = os.waitpid(pid, 0)
+        assert adopted == pid and os.waitstatus_to_exitcode(status) == 1
+        assert path.with_suffix(".marker").read_text().splitlines() == [f"{pid} EOF"]
+        with pytest.raises(ChildProcessError):
+            os.waitpid(-1, os.WNOHANG)
+        _check_startup_hold(db, route, state, attempt)
+
+
+def _exec_failure(path, scenario):
+    _probe_bootstrap(path)
+    route = LOCAL if scenario == "free" else API
+    children = _record_launches()
+    results = []
+
+    def adapter(attempt):
+        result = g.FixtureAdapter()(attempt)
+        results.append(result)
+        return result
+
+    with closing(sqlite3.connect(path)) as db:
+        _startup_ledger(db, route)
+        response = run(db, task(routes=(route,)), adapter)
+        assert results == [g.Result.UNKNOWN] and response["outcome"] == "unknown"
+        child, = children
+        assert path.with_suffix(".marker").read_text().splitlines() == [
+            f"{child.pid} exec", f"{child.pid} E2BIG"]
+        assert child.returncode == 1 and child.stdout.closed
+        with pytest.raises(ChildProcessError):
+            os.waitpid(-1, os.WNOHANG)
+        _check_startup_hold(db, route, "unknown", response["attempt"])
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not hasattr(os, "pidfd_open"),
+                    reason="Linux subreaper and pidfd required")
+@pytest.mark.parametrize("scenario", ["paid", "free"])
+def test_startup_watchdog_guard_eof(tmp_path, scenario):
+    _linux_driver("_guard_eof", tmp_path / "ledger.sqlite", scenario)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux exec argument limit")
+@pytest.mark.parametrize("scenario", ["paid", "free"])
+def test_startup_watchdog_exec_failure(tmp_path, scenario):
+    _linux_driver("_exec_failure", tmp_path / "ledger.sqlite", scenario)
