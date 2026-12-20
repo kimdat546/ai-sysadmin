@@ -516,3 +516,15 @@ def test_rss_gap_even_when_ticks_on_time(monkeypatch):
     stats, _ = exercise(monkeypatch, live=True, second_probe=145, reason="monitor lag")
     assert stats["lag_phase"] == "rss"
     assert stats["rss_gap_ms"] == 205
+
+
+def test_mac13_interval(monkeypatch):
+    stats, requests = exercise(monkeypatch, io=0.038125, probes=0.081292,
+                               overhead=0.002167, late=106_461_584,
+                               after_return=2125, live=True, reason="monitor lag")
+    assert requests == [99_878_416]
+    assert stats["sample_ms"] == 0.119417
+    assert stats["wait_ms"] == 206.34
+    assert stats["after_wait_ms"] == 0.002125
+    assert stats["gap_ms"] == 206.463709
+    assert stats["lag_phase"] == "interval"

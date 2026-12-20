@@ -1,5 +1,6 @@
 """One approved macOS cold pilot on the public fixture. No downloads or tools."""
 import argparse
+from contextlib import contextmanager
 import ctypes
 import fcntl
 import hashlib
@@ -161,16 +162,36 @@ def _record_sample(stats, tick, polling, drained, sampled):
         raise RuntimeError("monitor lag")
 
 
-def run(model, tool, prompt, flags, base, stats, context=CONTEXT):
-    cmd = ["/usr/bin/sandbox-exec", "-p", PROFILE, str(BIN / tool),
+@contextmanager
+def worker_input(prompt):
+    if prompt is None:
+        yield subprocess.DEVNULL
+        return
+    data = prompt.encode("utf-8")
+    reader, writer = os.pipe()
+    with os.fdopen(reader, "rb") as channel:
+        with os.fdopen(writer, "wb", buffering=0) as sink:
+            os.set_blocking(writer, False)
+            if sink.write(data) != len(data):
+                raise RuntimeError("private pipe capacity")
+        yield channel
+
+
+def run(model, tool, prompt, flags, base, stats, context=CONTEXT, *, private_profile=None, enforce=None):
+    if private_profile is not None and (not private_profile or enforce is None):
+        raise ValueError("missing private controls")
+    check = guard if enforce is None else enforce
+    source = ["--stdin"] if private_profile else ["-p", prompt]
+    cmd = ["/usr/bin/sandbox-exec", "-p", private_profile or PROFILE, str(BIN / tool),
            "--offline", "-m", str(model), "-t", "1", "-tb", "1",
-           "-c", str(context), "-ngl", "0", "--device", "none", "--no-escape", "-p", prompt, *flags]
+           "-c", str(context), "-ngl", "0", "--device", "none", "--no-escape", *source, *flags]
     initial = sample()
-    guard(base, initial, 0, 0)
+    check(base, initial, 0, 0)
     base["swap"] = initial["swap"]
     start = time.monotonic_ns()
-    proc = subprocess.Popen(cmd, env=ENV, cwd=ROOT, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    with worker_input(prompt if private_profile else None) as channel:
+        proc = subprocess.Popen(cmd, env=ENV, cwd=ROOT, stdin=channel,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     out = bytearray()
     err = bytearray()
     stats.update(peak=0, first_ms=None, child=[])
@@ -234,7 +255,7 @@ def run(model, tool, prompt, flags, base, stats, context=CONTEXT):
                     threads=child.threads, running=child.running,
                 ))
                 stats["last"] = current
-                guard(base, current, rss, (time.monotonic_ns() - start) / 1e9)
+                check(base, current, rss, (time.monotonic_ns() - start) / 1e9)
                 base["swap"] = min(base["swap"], current["swap"])
             sampled = time.monotonic_ns()
             _record_sample(stats, tick, polling, drained, sampled)
@@ -256,13 +277,20 @@ def run(model, tool, prompt, flags, base, stats, context=CONTEXT):
         proc.wait()
         proc.stdout.close()
         proc.stderr.close()
-        stats["ms"] = round((time.monotonic_ns() - start) / 1e6)
+        elapsed_ns = time.monotonic_ns() - start
+        stats["ms"] = round(elapsed_ns / 1e6)
         stats["exit"] = proc.returncode
     if proc.returncode:
+        if private_profile:
+            raise RuntimeError("private worker failed")
         raise RuntimeError(err.decode(errors="replace")[-600:])
     final = sample()
-    guard(base, final, stats["peak"], stats["ms"] / 1000)
+    check(base, final, stats["peak"], max(elapsed_ns / 1e9, stats["ms"] / 1000))
     base["swap"] = final["swap"]
+    if private_profile:
+        if not stats["child"]:
+            raise RuntimeError("missing RSS")
+        return out.decode().strip()
     stats["timing"] = [s for s in err.decode(errors="replace").splitlines()
                        if "eval time" in s or "load time" in s]
     return out.decode().strip()
