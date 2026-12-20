@@ -1,11 +1,13 @@
 """Offline, fixed-price call simulation. No prompts, provider clients or credentials."""
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import Enum
 import fcntl
 import os
+from pathlib import Path
+import sqlite3
 from types import MappingProxyType
 from typing import Literal
 
@@ -84,8 +86,31 @@ def simulate(attempt: Attempt) -> Result:
     return Result.USED
 
 
+class _RestoreConnection(sqlite3.Connection):
+    """Identify inspection sessions before any worker lock or routing decision."""
+
+
+@contextmanager
+def open_restore(path: Path):
+    """Inspect a trusted fixture copy with pending, statement and read-only SQL.
+
+    Balances describe this copy only. No local check proves completeness or
+    fences other writers. Never promote the copy or reopen it as a worker DB.
+    """
+    uri = path.resolve(strict=True).as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, factory=_RestoreConnection)) as db:
+        yield db
+
+
+def _require_operational(db):
+    if isinstance(db, _RestoreConnection):
+        raise PermissionError("gateway restore is read-only")
+
+
 @contextmanager
 def _transaction(db, *, write=True):
+    if write:
+        _require_operational(db)
     if db.in_transaction:
         raise ValueError("requires an idle connection")
     db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
@@ -257,6 +282,7 @@ def pending(db):
 
 @contextmanager
 def _workers(db, *, recovery=False):
+    _require_operational(db)
     # SQLite releases its writer lock during adapter work. Keep a separate shared
     # lock through dispatch and settlement. The OS closes it on process death.
     path = next(row[2] for row in db.execute("PRAGMA database_list") if row[1] == "main")
@@ -338,6 +364,7 @@ def _validate(task, approval):
 
 def estimate(db, task: drill.Task, approval: drill.MockApproval, now):
     """Read-only preview. Dispatch always rechecks under the write lock."""
+    _require_operational(db)
     task, approval = _validate(task, approval)
     with _transaction(db, write=False):
         return _reply(*_select(db, task, approval, drill.UTC.validate_python(now)))

@@ -1,8 +1,9 @@
 """Public fixed-price simulation, including races against durable reservations."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 import sqlite3
 from threading import Barrier, Event
@@ -475,3 +476,260 @@ def test_recovery_requires_file_and_consistent_ledger(db, tmp_path):
             g.recover(disk, proof)
         for conn in (db, disk):
             assert g.pending(conn)[0][0] == "reserved"
+
+
+def snapshot(source, path):
+    with closing(sqlite3.connect(path)) as target:
+        source.backup(target)
+    return sha256(path.read_bytes()).digest()
+
+
+@contextmanager
+def inspect_copy(path, digest):
+    assert sha256(path.read_bytes()).digest() == digest
+    with g.open_restore(path) as copy:
+        assert copy.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        yield copy
+        assert copy.total_changes == 0 and not copy.in_transaction
+    assert sha256(path.read_bytes()).digest() == digest
+    assert not Path(str(path) + ".workers").exists()
+
+
+def check_usage(db, *, used=0, held=0, route=API, now=NOW):
+    """Check each snapshot independently. A copied row isn't a second invocation."""
+    balance = g.statement(db, now)
+    assert balance["period"] == ("one" if now == NOW else "two")
+    price, quota = (0, 1) if route == LOCAL else (3, 2)
+    assert balance["used_microusd"] == used * price
+    assert balance["held_microusd"] == held * price
+    assert balance["remaining_microusd"] == price * (1 - used - held)
+    row, = balance["offers"]
+    assert row["provider"] == route.provider
+    assert row["cost_per_call_microusd"] == price
+    assert (row["used_calls"], row["held_calls"]) == (used, held)
+    assert row["remaining_calls"] == quota - used - held
+
+
+LATER = NOW + 2 * MINUTE
+
+
+@pytest.fixture(params=[
+    pytest.param((API, False, "req", NOW), id="same-key"),
+    pytest.param((API, False, "other", NOW), id="spent-budget"),
+    pytest.param((API, True, "other", NOW), id="held-budget"),
+    pytest.param((LOCAL, False, "other", NOW), id="spent-free-quota"),
+    pytest.param((LOCAL, True, "other", NOW), id="held-free-quota"),
+    pytest.param((API, False, "req", LATER), id="same-key-next-period"),
+])
+def missing_call(tmp_path, request):
+    route, timeout, key, now = request.param
+    original, backup = tmp_path / "a.sqlite", tmp_path / "b.sqlite"
+    adapter = Mock(return_value=g.Result.USED, side_effect=TimeoutError if timeout else None)
+    with closing(sqlite3.connect(original)) as source:
+        g.initialize(source)
+        quota = 1 if route == LOCAL else 2
+        g.register(source, period(offer(route, remaining_calls=quota),
+                                  budget_microusd=route.cost_per_call_microusd))
+        if now == LATER:
+            g.register(source, period(offer(API, expires=LATER + MINUTE), id="two",
+                                      start=LATER, observed_at=LATER, end=LATER + MINUTE))
+        digest = snapshot(source, backup)
+        first = run(source, task(routes=(route,)), adapter)
+        assert first["outcome"] == ("unknown" if timeout else "used")
+    job = task(key, routes=(route,))
+    with closing(sqlite3.connect(original.as_uri() + "?mode=ro", uri=True)) as source:
+        check_usage(source, used=int(not timeout), held=int(timeout), route=route)
+        assert g.pending(source) == ([("unknown", first["attempt"])] if timeout else [])
+        if now == LATER:
+            check_usage(source, now=LATER)
+        yield source, backup, digest, job, now, adapter, first
+    adapter.assert_called_once_with(first["attempt"])
+
+
+@pytest.fixture
+def active_call(tmp_path):
+    original, backup = tmp_path / "a.sqlite", tmp_path / "b.sqlite"
+    started, release = Event(), Event()
+
+    def slow(attempt):
+        started.set()
+        return g.Result.USED if release.wait(timeout=6) else g.Result.UNKNOWN
+
+    adapter = Mock(side_effect=slow)
+
+    def submit():
+        with closing(sqlite3.connect(original)) as worker:
+            return run(worker, task(), adapter)
+
+    with closing(sqlite3.connect(original)) as source:
+        g.initialize(source)
+        g.register(source, period(offer(API)))
+        digest = snapshot(source, backup)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(submit)
+            try:
+                assert started.wait(timeout=3)
+                check_usage(source, held=1)
+                yield source, backup, digest, adapter
+            finally:
+                release.set()
+            result = future.result(timeout=3)
+        assert result["outcome"] == "used"
+        adapter.assert_called_once_with(result["attempt"])
+        check_usage(source, used=1)
+
+
+class TestLedgerLocality:
+    """Characterize raw SQLite connections without dispatching on a stale copy."""
+
+    def test_preview_only_sees_local_history(self, missing_call):
+        source, backup, digest, job, now, _, first = missing_call
+        assert sha256(backup.read_bytes()).digest() == digest
+        with closing(sqlite3.connect(backup.as_uri() + "?mode=ro", uri=True)) as copy:
+            assert copy.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            assert g.pending(copy) == []
+            a = g.estimate(source, job, approval(job), now)
+            b = g.estimate(copy, job, approval(job), now)
+            if job.key == first["attempt"].key:
+                assert a == first and a["attempt"].period == "one"
+            else:
+                assert a["outcome"] == "no_route"
+            assert b["outcome"] == "eligible"
+            assert b["attempt"].period == ("two" if now == LATER else "one")
+            check_usage(copy, route=job.routes[0], now=now)
+
+    def test_worker_lock_does_not_span_files(self, active_call):
+        source, backup, digest, _ = active_call
+        job = task()
+        a = g.estimate(source, job, approval(job), NOW)
+        assert a["outcome"] == "reserved"
+        with pytest.raises(BlockingIOError):
+            g.recover(source, receipt(a["attempt"], 0))
+        assert sha256(backup.read_bytes()).digest() == digest
+        with closing(sqlite3.connect(backup)) as copy, g._workers(copy, recovery=True):
+            assert copy.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            b = g.estimate(copy, job, approval(job), NOW)
+            assert b["outcome"] == "eligible" and b["attempt"] == a["attempt"]
+            # Probe the independent writer lock without submitting a second call.
+            copy.execute("BEGIN IMMEDIATE")
+            copy.rollback()
+            check_usage(copy)
+
+    @pytest.mark.parametrize("gate,reason", [
+        ("approval", "denied"), ("permission", "no_route"), ("expiry", "no_route"),
+    ])
+    def test_unrelated_denial_on_normal_connection(self, tmp_path, gate, reason):
+        adapter = Mock(return_value=g.Result.USED)
+        with closing(sqlite3.connect(tmp_path / "normal.sqlite")) as db:
+            g.initialize(db)
+            g.register(db, period(offer(API, allowed=gate != "permission")))
+            now = NOW + MINUTE if gate == "expiry" else NOW
+            changes = dict(expires=NOW) if gate == "approval" else {}
+            preview = g.estimate(db, task(), approval(task(), **changes), now)
+            assert preview["outcome"] == reason
+            assert run(db, task(), adapter, now, **changes) == preview
+            adapter.assert_not_called()
+            check_usage(db)
+
+
+class TestGatewayRestore:
+    """Restored balances never authorize dispatch, settlement or quota release."""
+
+    def test_missing_file_is_not_initialized(self, tmp_path):
+        path = tmp_path / "missing.sqlite"
+        with pytest.raises(FileNotFoundError):
+            with g.open_restore(path):
+                pytest.fail("opened a missing snapshot")
+        assert not path.exists()
+
+    def test_missing_call(self, missing_call):
+        _, backup, digest, job, now, adapter, first = missing_call
+        with inspect_copy(backup, digest) as copy:
+            assert g.pending(copy) == []
+            with pytest.raises(PermissionError, match="restore"):
+                g.estimate(copy, job, approval(job), now)
+            with pytest.raises(PermissionError, match="restore"):
+                run(copy, job, adapter, now)
+            with pytest.raises(PermissionError, match="restore"):
+                g.reconcile(copy, first["attempt"], g.Result.USED)
+            assert copy.execute("SELECT * FROM attempts").fetchall() == []
+            check_usage(copy, route=job.routes[0])
+            if now == LATER:
+                check_usage(copy, now=LATER)
+
+    @pytest.mark.parametrize("state", ["reserved", "unknown"])
+    def test_missing_final_result_cannot_release_hold(self, tmp_path, state):
+        path = tmp_path / "b.sqlite"
+        adapter = Mock(side_effect=KeyboardInterrupt if state == "reserved" else TimeoutError)
+        with closing(sqlite3.connect(tmp_path / "a.sqlite")) as source:
+            g.initialize(source)
+            g.register(source, period(offer(API)))
+            if state == "reserved":
+                with pytest.raises(KeyboardInterrupt):
+                    run(source, task(), adapter)
+            else:
+                assert run(source, task(), adapter)["outcome"] == "unknown"
+            (_, attempt), = g.pending(source)
+            digest = snapshot(source, path)
+            if state == "reserved":
+                g.recover(source, receipt(attempt))
+            else:
+                g.reconcile(source, attempt, g.Result.USED)
+            assert g.pending(source) == []
+            check_usage(source, used=1)
+
+        adapter.side_effect = None
+        adapter.return_value = g.Result.USED
+        with inspect_copy(path, digest) as copy:
+            assert g.pending(copy) == [(state, attempt)]
+            with pytest.raises(PermissionError, match="restore"):
+                if state == "reserved":
+                    g.recover(copy, receipt(attempt, 0))
+                else:
+                    g.reconcile(copy, attempt, g.Result.UNUSED)
+            for job in (task(), task("other")):
+                with pytest.raises(PermissionError, match="restore"):
+                    run(copy, job, adapter)
+            assert g.pending(copy) == [(state, attempt)]
+            check_usage(copy, held=1)
+        adapter.assert_called_once_with(attempt)
+
+    def test_restore_during_active_dispatch(self, active_call):
+        source, backup, digest, adapter = active_call
+        with inspect_copy(backup, digest) as copy:
+            with pytest.raises(PermissionError, match="restore"):
+                run(copy, task(), adapter)
+            check_usage(copy)
+            check_usage(source, held=1)
+
+    def test_snapshot_after_settlement_matches_source_but_stays_read_only(self, tmp_path):
+        path = tmp_path / "b.sqlite"
+        adapter = Mock(return_value=g.Result.USED)
+        with closing(sqlite3.connect(tmp_path / "a.sqlite")) as source:
+            g.initialize(source)
+            g.register(source, period(offer(API)))
+            first = run(source, task(), adapter)
+            assert first["outcome"] == "used"
+            digest = snapshot(source, path)
+            check_usage(source, used=1)
+            assert run(source, task(), adapter) == first
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as raw:
+                for db in (source, raw):
+                    assert g.estimate(db, task(), approval(task()), NOW) == first
+                    other = task("other")
+                    assert g.estimate(db, other, approval(other), NOW)["outcome"] == "no_route"
+            with inspect_copy(path, digest) as copy:
+                assert g.statement(copy, NOW) == g.statement(source, NOW)
+                assert g.pending(copy) == g.pending(source) == []
+                with pytest.raises(PermissionError, match="restore"):
+                    g.initialize(copy)
+                with pytest.raises(PermissionError, match="restore"):
+                    g.register(copy, period(offer(API, expires=LATER + MINUTE), id="two",
+                                            start=LATER, observed_at=LATER, end=LATER + MINUTE))
+                with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                    copy.execute("UPDATE attempts SET state='unused'")
+                copy.rollback()
+                with pytest.raises(PermissionError, match="restore"):
+                    run(copy, task(), adapter)
+                check_usage(copy, used=1)
+            adapter.assert_called_once_with(first["attempt"])
