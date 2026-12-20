@@ -153,3 +153,5 @@ bf43217 đạt 409/409 mỗi bản Python 3.11–3.13. [Pilot](evaluations/2026-
 - 20/12/2026 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac18.md) còn mở. Hết chỗ ghi khi chờ câu 6, chưa chạy model, phục hồi đạt. Kiểm dung lượng trước phiên sau. 1.7B vẫn 5/6 đầu ra, đúng ý 3/5, trọn 0/5. Replay dùng 3 trích đoạn và 3 từ chối trước gọi. Hoãn probe 0.6B.
 
 - 20/12 ICT · [SYS-013/014 Mac](docs/sessions/2026-12-20-mac19.md) dừng trước chờ vì đĩa mất 756 MiB trong khoảng 19 s. Ghi thử và phục hồi đạt. Vẫn 5/6 đầu ra, hoãn câu 6 và probe 0.6B.
+
+- 20/12 ICT · [SYS-013/014 Mac và Docker](docs/sessions/2026-12-20-mac20.md) dừng trước câu 6 vì tải 6,397, phục hồi đạt. Docker Linux có runner và test offline, chờ daemon cục bộ độc lập và image tin cậy. Chưa chạy smoke.
