@@ -227,3 +227,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 21/12 ICT · [Lượt Linux 08:57](docs/sessions/2026-12-21-linux-startup.md) xác nhận hash ZIP và payload tại 6b5e414. Nhóm startup có 5 ca đạt, pytest trả mã 1. Dừng trước 308 ca khác. Xác minh stopped, ttl_paused và watchdog kết thúc. Ghi thêm 170 giây.
 
 - 21/12 ICT · [Rà ngoại tuyến kết quả startup](docs/sessions/2026-12-21-offline-diagnosis.md) ghi giới hạn của log cũ và hash bộ chẩn đoán cục bộ tách khỏi tiến độ pytest. Chỉ kiểm tĩnh, không có kết quả test mới.
+
+- 21/12 ICT · [SYS-017/019](docs/sessions/2026-12-21-procfs.md) dừng sau lỗi startup-legacy. Đã sửa driver để thu hồi con khi thiếu children và thêm đối chứng PID hỏng ở 309dea3. Chỉ kiểm tĩnh bản sửa. Ghi thêm 127 giây, đã xác minh dừng và TTL.

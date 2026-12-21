@@ -1,5 +1,11 @@
 # Project state
-## Hiện hành 21/12/2026 ICT · SYS-017/019 chẩn đoán ngoại tuyến
+## Hiện hành 21/12/2026 ICT · SYS-017/019 lỗi dọn driver do thiếu children
+
+[Lượt chẩn đoán 11:22](docs/sessions/2026-12-21-procfs.md) xác nhận startup-legacy lỗi khi driver đọc procfs trong finally. Chọn 10, đạt 0, lỗi 1, chưa chạy 9, teardown đạt. Không chạy nhóm khác. Đã sửa driver và thêm ca hồi quy riêng tại 309dea3. Mã ứng dụng giữ nguyên. Gói mới chỉ kiểm tĩnh. V1.0 chưa đạt.
+
+Đúng ID stopped và ttl_paused lúc 11:26:06 ICT, watchdog thoát mã 0. Thêm 127 giây, ước 0,0198 USD. Tổng 2.653 giây, còn 83.747 giây trong 24 giờ, ước tổng 0,4127 USD compute trước đối soát. Quyền một lượt đã dùng hết.
+
+## 21/12/2026 ICT · SYS-017/019 chẩn đoán ngoại tuyến
 
 [Rà sau 9f880aa](docs/sessions/2026-12-21-offline-diagnosis.md) không tìm thấy stdout thô. Bộ thu cũ mất tham số, có thể bỏ dòng lỗi khi pytest in tiến độ. Cần phân biệt ngoại lệ gốc với lỗi đọc procfs khi dọn. Chưa kết luận nguyên nhân, chưa sửa ứng dụng hay test. Gói chẩn đoán riêng cho nhóm startup đã kiểm tĩnh, không có lệnh bật máy. Không truy cập VM hoặc chạy test. Số liệu và giới hạn của lượt 08:57 giữ nguyên.
 

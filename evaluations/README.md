@@ -2,7 +2,7 @@
 
 ## Ma trận nghiệm thu V1.0
 
-**Chưa đạt tại 6b5e414, 21/12/2026 ICT.** [Lượt Linux mới](../docs/sessions/2026-12-21-linux-startup.md) xác nhận cả ZIP và payload. Pytest ghi 5 ca đạt trong nhóm startup 10 ca, mã 1. Thiếu kết quả từng tham số và số đo sau SIGKILL. Dừng trước 308 ca khác, gồm kiểm mốc phục hồi. Đối chiếu tĩnh với [roadmap](../ROADMAP.md), [ticket](../BACKLOG.md) và [điều kiện vận hành](../docs/OPERATIONS.md). Kết quả dưới đây từ các lần chạy đã ghi trong handoff. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
+**Chưa đạt, 21/12/2026 ICT.** [Lượt 08:57](../docs/sessions/2026-12-21-linux-startup.md) tại 6b5e414 ghi 5 ca đạt trong nhóm 10 ca. [Lượt riêng 11:22](../docs/sessions/2026-12-21-procfs.md) dừng ở lỗi dọn driver của startup-legacy, 0 đạt, 1 lỗi, 9 chưa chạy. Không gộp hai lượt. Bản sửa 309dea3 chỉ qua kiểm tĩnh. Chưa chạy lại kiểm mốc phục hồi. Đối chiếu tĩnh với [roadmap](../ROADMAP.md), [ticket](../BACKLOG.md) và [điều kiện vận hành](../docs/OPERATIONS.md). Kết quả dưới đây từ các lần chạy đã ghi trong handoff. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
 
 | Phạm vi | Bằng chứng hiện có | Phần còn mở |
 |---|---|---|
