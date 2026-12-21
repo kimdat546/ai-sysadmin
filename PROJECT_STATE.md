@@ -1,5 +1,11 @@
 # Project state
-## Hiện hành 21/12/2026 ICT · SYS-017/019 chờ kiểm chứng Linux
+## Hiện hành 21/12/2026 ICT · SYS-017/019/020 chưa có kết quả Linux
+
+[Lượt Linux duy nhất](docs/sessions/2026-12-21-linux-run.md) từ 2ea0d61 dùng gói 6b5e414. Không nhận xác nhận hash từ guest hoặc kết quả pytest. Cả 318 ca chưa xác minh. Bộ điều phối Mac có thể ngừng gửi ZIP sau timeout. Đã sửa bản cục bộ và kiểm tĩnh. V1.0 chưa đạt.
+
+Đúng máy đã stopped và ttl_paused lúc 08:39:37 ICT, kiểm lại lúc 08:41:49. Ghi 368 giây gồm chờ dừng, ước 0,0572 USD. Tổng 2.356 giây, còn 84.044 giây trong 24 giờ, ước tổng 0,3665 USD compute trước đối soát. Đã dùng quyền một lượt tối đa 0,14 USD kể cả tiền mặt. Không bật lại theo quyền này.
+
+## 21/12/2026 ICT · SYS-017/019 chờ kiểm chứng Linux
 
 Từ 86ae901 trên feat/e480-pilot, [hai kiểm thử mới và gói Linux](docs/sessions/2026-12-21-guard-boundaries.md) tại 6b5e414. Kiểm EOF trước chuyển khóa và lỗi execv sau nhận khóa, mỗi ca gồm giá 3 và 0 micro-USD. Gói đã đối chiếu 38 blob và 20 wheel, dự kiến 318 ca. **Chỉ kiểm tĩnh, chưa chạy test.**
 

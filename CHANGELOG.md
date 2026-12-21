@@ -221,3 +221,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 21/12 ICT · [Kiểm tra trước lượt Linux](docs/sessions/2026-12-21-linux-preflight.md) làm rõ phạm vi tạm dừng và điều kiện chi phí. Ghi hash gói 95f2010 cùng 20 wheel và rủi ro dọn tiến trình khác session. Không bật VM, không chạy test.
 
 - 21/12 ICT · [SYS-017/019](docs/sessions/2026-12-21-guard-boundaries.md) bổ sung bốn ca Linux có tham số cho EOF trước gửi khóa và E2BIG sau nhận khóa. Đã rà tĩnh và kiểm hash gói 6b5e414. Chưa chạy test, VM vẫn dừng.
+
+- 21/12 ICT · [Lượt Linux tại 6b5e414](docs/sessions/2026-12-21-linux-run.md) dừng trước khi nhận xác nhận ZIP, chưa có kết quả pytest. Đã xác minh stopped và ttl_paused, ghi thêm 368 giây. Chỉ kiểm tĩnh bản sửa điều phối cục bộ. Quyền một lượt đã dùng hết.
