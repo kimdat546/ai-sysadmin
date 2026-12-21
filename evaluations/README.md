@@ -2,7 +2,7 @@
 
 ## Ma trận nghiệm thu V1.0
 
-**Chưa đạt tại 6b5e414, 21/12/2026 ICT.** [Lượt Linux](../docs/sessions/2026-12-21-linux-run.md) chưa trả kết quả nào trong 318 ca dự kiến. [Sửa khởi động worker và kiểm mốc phục hồi](../docs/sessions/2026-12-21-worker-startup.md) cùng [hai kiểm thử chuyển khóa](../docs/sessions/2026-12-21-guard-boundaries.md) mới có bằng chứng tĩnh. Đối chiếu tĩnh với [roadmap](../ROADMAP.md), [ticket](../BACKLOG.md) và [điều kiện vận hành](../docs/OPERATIONS.md). Kết quả dưới đây từ các lần chạy đã ghi trong handoff. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
+**Chưa đạt tại 6b5e414, 21/12/2026 ICT.** [Lượt Linux mới](../docs/sessions/2026-12-21-linux-startup.md) xác nhận cả ZIP và payload. Pytest ghi 5 ca đạt trong nhóm startup 10 ca, mã 1. Thiếu kết quả từng tham số và số đo sau SIGKILL. Dừng trước 308 ca khác, gồm kiểm mốc phục hồi. Đối chiếu tĩnh với [roadmap](../ROADMAP.md), [ticket](../BACKLOG.md) và [điều kiện vận hành](../docs/OPERATIONS.md). Kết quả dưới đây từ các lần chạy đã ghi trong handoff. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
 
 | Phạm vi | Bằng chứng hiện có | Phần còn mở |
 |---|---|---|

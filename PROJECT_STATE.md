@@ -1,5 +1,11 @@
 # Project state
-## Hiện hành 21/12/2026 ICT · SYS-017/019/020 chưa có kết quả Linux
+## Hiện hành 21/12/2026 ICT · SYS-017/019 lỗi nhóm startup trên ARM64
+
+[Lượt Linux theo phê duyệt 08:57](docs/sessions/2026-12-21-linux-startup.md) tại 6b5e414 đã xác nhận hash ZIP và payload. Pytest báo 5 ca đạt trong nhóm startup 10 ca và trả mã 1. Thiếu chi tiết từng lỗi, không có số đo mất cha. Đã dừng trước 308 ca còn lại, gồm cả kiểm mốc SYS-020. Bản chẩn đoán cục bộ mới qua kiểm tĩnh. V1.0 chưa đạt.
+
+Đúng VM stopped và ttl_paused lúc 09:02:22 ICT, watchdog thoát mã 0. Thêm 170 giây, ước 0,0264 USD. Tổng 2.526 giây, còn 83.874 giây, ước tổng 0,3929 USD compute trước đối soát. Không bật lại theo quyền một lượt đã dùng.
+
+## 21/12/2026 ICT · SYS-017/019/020 chưa có kết quả Linux
 
 [Lượt Linux duy nhất](docs/sessions/2026-12-21-linux-run.md) từ 2ea0d61 dùng gói 6b5e414. Không nhận xác nhận hash từ guest hoặc kết quả pytest. Cả 318 ca chưa xác minh. Bộ điều phối Mac có thể ngừng gửi ZIP sau timeout. Đã sửa bản cục bộ và kiểm tĩnh. V1.0 chưa đạt.
 
