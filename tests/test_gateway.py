@@ -1033,7 +1033,8 @@ def _dispatch_until_killed(path, scenario):
             assert select.select([child.stdout], [], [], 2)[0]
             assert child.stdout.read(7) == (b"started" if startup else b"unused\n")
             assert child.poll() is None
-            print(child.pid, flush=True)
+            # A malformed announcement exercises cleanup before pidfd_open.
+            print("unpublished" if scenario == "unpublished" else child.pid, flush=True)
             select.select([sys.stdin], [], [], 3)  # EOF or timeout also triggers cleanup.
             raise AssertionError("fixture parent survived the rendezvous")
 
@@ -1050,6 +1051,42 @@ def _dispatch_until_killed(path, scenario):
         _startup_ledger(db, route)
         run(db, task(routes=(route,)), g.FixtureAdapter(g.FixtureCase.HANG, g.FixtureCase.HANG))
     raise AssertionError("fixture parent returned")
+
+
+def _drain_adopted():
+    """Only in the dedicated single-threaded subreaper, after parent.wait()."""
+    # The optional procfs task/<tid>/children file may be absent even with pidfds.
+    while True:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return
+        if pid == 0:
+            break
+
+    # Failure before PID publication can leave a live child. Numeric directory
+    # names are only candidates. Nobody else can reap our children in this driver.
+    for name in os.listdir("/proc"):
+        if not name.isdecimal() or int(name) <= 0:
+            continue
+        pid = int(name)
+        try:
+            done, _ = os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            continue
+        if done:
+            continue
+        fd = os.pidfd_open(pid)
+        try:
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGKILL)
+            except ProcessLookupError:
+                pass  # Exited in the meantime. Still require waitpid below.
+            assert select.select([fd], [], [], 2)[0]
+            reaped, _ = os.waitpid(pid, 0)
+            assert reaped == pid
+        finally:
+            os.close(fd)
 
 
 @contextmanager
@@ -1082,13 +1119,7 @@ def _adopt_fixture(path, scenario, entry="_dispatch_until_killed"):
                             assert select.select([pidfd], [], [], 2)[0]
                 finally:
                     os.close(pidfd)
-            # After parent.wait even a worker lost before PID publication is ours.
-            me = os.getpid()
-            for raw in Path(f"/proc/{me}/task/{me}/children").read_text().split():
-                adopted = int(raw)
-                if os.waitpid(adopted, os.WNOHANG) == (0, 0):
-                    os.kill(adopted, signal.SIGKILL)  # unreaped direct child
-                    os.waitpid(adopted, 0)
+            _drain_adopted()
             with pytest.raises(ChildProcessError):
                 os.waitpid(-1, os.WNOHANG)
 
@@ -1187,6 +1218,32 @@ def _interrupt_driver(path, scenario):
                     reason="Linux subreaper and pidfd required")
 def test_parent_sigkill_cleanup_on_error(tmp_path):
     _linux_driver("_interrupt_driver", tmp_path / "ledger.sqlite", "cleanup")
+
+
+def _unpublished_driver(path, scenario):
+    # Preserve the handshake error even when the optional procfs file is absent.
+    read_text = Path.read_text
+
+    def without_children(file, *args, **kwargs):
+        if file.name == "children" and file.parts[:2] == ("/", "proc"):
+            raise FileNotFoundError("no procfs children")
+        return read_text(file, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Path, "read_text", without_children)
+        with pytest.raises(ValueError, match="unpublished"):
+            with _adopt_fixture(path, scenario):
+                pytest.fail("invalid PID accepted")
+    with pytest.raises(ChildProcessError):
+        os.waitpid(-1, os.WNOHANG)
+    with closing(sqlite3.connect(path)) as db, g._workers(db, recovery=True):
+        check_usage(db, held=1)
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not hasattr(os, "pidfd_open"),
+                    reason="Linux subreaper and pidfd required")
+def test_parent_sigkill_before_pid_publication(tmp_path):
+    _linux_driver("_unpublished_driver", tmp_path / "ledger.sqlite", "unpublished")
 
 
 def _live_startup(path, scenario):
