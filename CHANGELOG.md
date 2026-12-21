@@ -225,3 +225,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 21/12 ICT · [Lượt Linux tại 6b5e414](docs/sessions/2026-12-21-linux-run.md) dừng trước khi nhận xác nhận ZIP, chưa có kết quả pytest. Đã xác minh stopped và ttl_paused, ghi thêm 368 giây. Chỉ kiểm tĩnh bản sửa điều phối cục bộ. Quyền một lượt đã dùng hết.
 
 - 21/12 ICT · [Lượt Linux 08:57](docs/sessions/2026-12-21-linux-startup.md) xác nhận hash ZIP và payload tại 6b5e414. Nhóm startup có 5 ca đạt, pytest trả mã 1. Dừng trước 308 ca khác. Xác minh stopped, ttl_paused và watchdog kết thúc. Ghi thêm 170 giây.
+
+- 21/12 ICT · [Rà ngoại tuyến kết quả startup](docs/sessions/2026-12-21-offline-diagnosis.md) ghi giới hạn của log cũ và hash bộ chẩn đoán cục bộ tách khỏi tiến độ pytest. Chỉ kiểm tĩnh, không có kết quả test mới.

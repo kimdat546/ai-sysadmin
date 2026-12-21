@@ -1,5 +1,9 @@
 # Project state
-## Hiện hành 21/12/2026 ICT · SYS-017/019 lỗi nhóm startup trên ARM64
+## Hiện hành 21/12/2026 ICT · SYS-017/019 chẩn đoán ngoại tuyến
+
+[Rà sau 9f880aa](docs/sessions/2026-12-21-offline-diagnosis.md) không tìm thấy stdout thô. Bộ thu cũ mất tham số, có thể bỏ dòng lỗi khi pytest in tiến độ. Cần phân biệt ngoại lệ gốc với lỗi đọc procfs khi dọn. Chưa kết luận nguyên nhân, chưa sửa ứng dụng hay test. Gói chẩn đoán riêng cho nhóm startup đã kiểm tĩnh, không có lệnh bật máy. Không truy cập VM hoặc chạy test. Số liệu và giới hạn của lượt 08:57 giữ nguyên.
+
+## 21/12/2026 ICT · SYS-017/019 lỗi nhóm startup trên ARM64
 
 [Lượt Linux theo phê duyệt 08:57](docs/sessions/2026-12-21-linux-startup.md) tại 6b5e414 đã xác nhận hash ZIP và payload. Pytest báo 5 ca đạt trong nhóm startup 10 ca và trả mã 1. Thiếu chi tiết từng lỗi, không có số đo mất cha. Đã dừng trước 308 ca còn lại, gồm cả kiểm mốc SYS-020. Bản chẩn đoán cục bộ mới qua kiểm tĩnh. V1.0 chưa đạt.
 

@@ -30,6 +30,8 @@ Mỗi ticket triển khai live phải ghi rõ prerequisite từ infrastructure. 
 
 ## Lịch sử theo lượt
 
+- 21/12 ICT · [SYS-017/019](docs/sessions/2026-12-21-offline-diagnosis.md) đã rà ngoại tuyến bộ thu và đường dọn khi mất cha. Chưa xác định ca lỗi. Cần đối chiếu từng pha với traceback đã lọc và khả năng đọc procfs trong lượt kiểm chứng được phép sau này.
+
 - 21/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-21-linux-startup.md) đã xác nhận truyền gói, 5 ca đạt trong nhóm 10 ca startup, pytest mã 1. Cần báo cáo từng tham số. Chưa chạy 308 ca còn lại. VM đã dừng, quyền 08:57 đã dùng.
 
 - 21/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-21-linux-run.md) chưa có kết quả cho 318 ca. Lỗi truyền ZIP trong bộ điều phối đã sửa cục bộ, chỉ kiểm tĩnh. Đúng VM đã dừng và TTL đã tạm dừng. Cần quyền mới trước bất kỳ lượt tiếp theo.
@@ -38,7 +40,7 @@ Mỗi ticket triển khai live phải ghi rõ prerequisite từ infrastructure. 
 
 - 21/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-21-linux-preflight.md) có gói Linux đã kiểm hash, chưa đủ chứng cứ credit để bật máy. Khi đủ điều kiện, kiểm thu hồi driver khác session, bổ sung đối chứng EOF và lỗi exec, chạy hồi quy gateway, drill và bốn DB.
 
-Các việc tiếp theo bên dưới phản ánh thời điểm từng lượt. Xem [handoff hiện hành](docs/sessions/2026-12-21-linux-startup.md) trước khi tiếp tục.
+Các việc tiếp theo bên dưới phản ánh thời điểm từng lượt. Xem [handoff hiện hành](docs/sessions/2026-12-21-offline-diagnosis.md) trước khi tiếp tục.
 
 SYS-013/014 vẫn chờ [bằng chứng giới hạn cả SSH từ đầu](docs/sessions/2026-12-20-e480-envelope.md).
 
