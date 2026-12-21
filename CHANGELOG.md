@@ -229,3 +229,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 21/12 ICT · [Rà ngoại tuyến kết quả startup](docs/sessions/2026-12-21-offline-diagnosis.md) ghi giới hạn của log cũ và hash bộ chẩn đoán cục bộ tách khỏi tiến độ pytest. Chỉ kiểm tĩnh, không có kết quả test mới.
 
 - 21/12 ICT · [SYS-017/019](docs/sessions/2026-12-21-procfs.md) dừng sau lỗi startup-legacy. Đã sửa driver để thu hồi con khi thiếu children và thêm đối chứng PID hỏng ở 309dea3. Chỉ kiểm tĩnh bản sửa. Ghi thêm 127 giây, đã xác minh dừng và TTL.
+
+- 21/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-21-linux-319.md) sửa trùng tên đối số uri trong kiểm thử SQLite, kiểm bốn URI chỉ đọc ngay khi phục hồi. Đạt 319/319 ca tại b457092 trên ARM64. Hai lượt dùng 448 giây, đã xác nhận dừng và TTL tạm dừng.

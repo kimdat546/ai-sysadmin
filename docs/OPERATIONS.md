@@ -28,7 +28,7 @@ Trong [bài thử](../tests/test_offline_restore.py), sau khi đóng writer và 
 - `missing` cho biết không có mốc tham chiếu. Độ mới chưa biết.
 - `conflict` báo mâu thuẫn trong cặp mốc hoặc với nội dung bản sao. Giữ nguyên các bản để điều tra, không tự chọn bản có nhiều hàng hơn.
 
-Cả bốn kết quả đều **chỉ để kiểm tra**. Mốc tách khỏi manifest nhưng cùng nguồn và cùng tiến trình tạo fixture. Không phát hiện được việc nguồn đã thiếu dữ liệu trước lúc đọc, cả hai mốc cùng bị thay thế hoặc một writer khác tiếp tục ghi. Cần xác thực nguồn, đối soát giao dịch cuối của từng sổ và kiểm soát nguồn ghi duy nhất trước khi cân nhắc cấp lại quyền. Bài thử chưa phục hồi runtime từ đầu.
+[Tám ca đối chiếu](sessions/2026-12-21-linux-319.md) đã đạt trên bốn DB fixture. Cả bốn kết quả đều **chỉ để kiểm tra**. Mốc tách khỏi manifest nhưng cùng nguồn và cùng tiến trình tạo fixture. Không phát hiện được việc nguồn đã thiếu dữ liệu trước lúc đọc, cả hai mốc cùng bị thay thế hoặc một writer khác tiếp tục ghi. Cần xác thực nguồn, đối soát giao dịch cuối của từng sổ và kiểm soát nguồn ghi duy nhất trước khi cân nhắc cấp lại quyền. Bài thử chưa phục hồi runtime từ đầu.
 
 ## Watchdog cho adapter mô phỏng
 
@@ -44,7 +44,7 @@ Giữ tương thích với callback Python cũ cho test tin cậy cần thao tá
 
 Trên sổ tệp, cha đã nhả khóa ghi SQLite trước khi gọi. `BEGIN IMMEDIATE` thành công không chứng minh worker đã dừng. Nếu cha mất vì SIGKILL, watchdog một giây cũng mất.
 
-[Nhóm kiểm thử khởi động trên Linux](sessions/2026-12-21-linux-startup.md) chưa đạt. Theo thiết kế hiện tại, tiến trình khởi động Python đặt lại và bỏ chặn SIGALRM, đặt alarm sáu giây rồi báo sẵn sàng. Cha chỉ gửi descriptor chỉ đọc của `.workers` qua cặp socket Unix cục bộ sau tín hiệu này. Descriptor trong lúc chuyển và sau khi nhận cùng tham chiếu lần mở tệp đang giữ khóa `flock`. Tiến trình nhận đóng kênh, phục hồi stdin và dùng `execv` nạp worker với cùng PID và alarm còn lại. Không đặt lại hạn khi vào hàm trả lời. Sổ trong RAM dùng tín hiệu tiếp tục riêng, không có khóa tệp hay phục hồi sau crash.
+[Mười ca khởi động và ca PID hỏng](sessions/2026-12-21-linux-319.md) đã đạt trên Linux ARM64. Tiến trình khởi động Python đặt lại và bỏ chặn SIGALRM, đặt alarm sáu giây rồi báo sẵn sàng. Cha chỉ gửi descriptor chỉ đọc của `.workers` qua cặp socket Unix cục bộ sau tín hiệu này. Descriptor trong lúc chuyển và sau khi nhận cùng tham chiếu lần mở tệp đang giữ khóa `flock`. Tiến trình nhận đóng kênh, phục hồi stdin và dùng `execv` nạp worker với cùng PID và alarm còn lại. Không đặt lại hạn khi vào hàm trả lời. Sổ trong RAM dùng tín hiệu tiếp tục riêng, không có khóa tệp hay phục hồi sau crash.
 
 Alarm bao phủ lúc nạp Python **của worker**. Nếu chính trình khởi động tối thiểu treo trước alarm và cha cũng mất, nó có thể còn sống nhưng chưa nhận khóa và chưa được phép chạy worker. Khi kênh đóng trước khi có tín hiệu hợp lệ, trình khởi động phải thoát. Không có bảo đảm về lịch chạy, tiến trình bị dừng bằng SIGSTOP hay chờ I/O không ngắt được.
 

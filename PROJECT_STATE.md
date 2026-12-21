@@ -1,5 +1,11 @@
 # Project state
-## Hiện hành 21/12/2026 ICT · SYS-017/019 lỗi dọn driver do thiếu children
+## Hiện hành 21/12/2026 ICT · SYS-017/019/020 đạt 319 ca trên Linux ARM64
+
+[Hai lượt và biên nhận](docs/sessions/2026-12-21-linux-319.md) từ 8acc01e. Sau khi sửa hàm theo dõi SQLite ở test phục hồi, **319/319 ca tại b457092** đạt đủ 957 pha, không trùng, đã thu hồi mọi tiến trình con của sáu nhóm. Đã kiểm chuyển khóa, mất cha, PID hỏng, tiền và quota cả giá 0, tám ca mốc phục hồi chỉ đọc. Chưa chứng minh nguồn ghi duy nhất. [V1.0](evaluations/README.md) chưa đạt.
+
+Từ 11:35 dùng 448 giây, ước 0,0697 USD. Sổ làm tròn lên từng lượt còn 0,92 USD trên trần 1 USD. Lịch sử 3.101 giây, ước 0,4824 USD, còn 83.299 giây trong 24 giờ. Đã xác minh đúng ID stopped, ttl_paused và cả hai watchdog kết thúc. Không bật thêm.
+
+## 21/12/2026 ICT · SYS-017/019 lỗi dọn driver do thiếu children
 
 [Lượt chẩn đoán 11:22](docs/sessions/2026-12-21-procfs.md) xác nhận startup-legacy lỗi khi driver đọc procfs trong finally. Chọn 10, đạt 0, lỗi 1, chưa chạy 9, teardown đạt. Không chạy nhóm khác. Đã sửa driver và thêm ca hồi quy riêng tại 309dea3. Mã ứng dụng giữ nguyên. Gói mới chỉ kiểm tĩnh. V1.0 chưa đạt.
 

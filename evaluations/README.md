@@ -2,7 +2,7 @@
 
 ## Ma trận nghiệm thu V1.0
 
-**Chưa đạt, 21/12/2026 ICT.** [Lượt 08:57](../docs/sessions/2026-12-21-linux-startup.md) tại 6b5e414 ghi 5 ca đạt trong nhóm 10 ca. [Lượt riêng 11:22](../docs/sessions/2026-12-21-procfs.md) dừng ở lỗi dọn driver của startup-legacy, 0 đạt, 1 lỗi, 9 chưa chạy. Không gộp hai lượt. Bản sửa 309dea3 chỉ qua kiểm tĩnh. Chưa chạy lại kiểm mốc phục hồi. Đối chiếu tĩnh với [roadmap](../ROADMAP.md), [ticket](../BACKLOG.md) và [điều kiện vận hành](../docs/OPERATIONS.md). Kết quả dưới đây từ các lần chạy đã ghi trong handoff. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
+**V1.0 chưa đạt, 21/12/2026 ICT.** [319/319 ca chọn lọc trên Linux ARM64](../docs/sessions/2026-12-21-linux-319.md) tại b457092 đạt đủ ba pha và đã thu hồi mọi tiến trình con. Chưa kiểm toàn repo tại mốc này. Đối chiếu tĩnh với [roadmap](../ROADMAP.md), [ticket](../BACKLOG.md) và [điều kiện vận hành](../docs/OPERATIONS.md). Kết quả dưới đây từ các lần chạy đã ghi trong handoff. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
 
 | Phạm vi | Bằng chứng hiện có | Phần còn mở |
 |---|---|---|
@@ -29,13 +29,15 @@
 
 ### Phạm vi các lần chạy
 
+- **SYS-017/019/020 tại b457092** đạt [319 ca trên ARM64](../docs/sessions/2026-12-21-linux-319.md) gồm 93 gateway, 24 drill, 21 phục hồi và 181 hồi quy liên quan. Xác nhận worker tự thoát sau mất cha trong hai ca treo khi nạp worker, thu hồi cả khi PID hỏng, phân biệt mốc thiếu, sai và bản cũ còn nguyên hash. Các mốc cùng nguồn fixture.
+
 - **SYS-017/019/020 tại 6fc495d** đạt [299 test trên ARM64](../docs/sessions/2026-12-20-parent-loss.md). Có đối chứng mất khóa khi cha bị SIGKILL. Worker fixture nay giữ khóa chia sẻ đến khi kết thúc, chặn phục hồi sớm trên cùng sổ. Đã kiểm thu hồi bằng subreaper trong test và giữ số lượt ở cả giá 0.
 - **SYS-017/019 tại 5850bb2** đạt [113 test trên ARM64](../docs/sessions/2026-12-20-adapter-watchdog.md) gồm 76 gateway, 24 drill và 13 offline_restore.
 
 - **SYS-020 tại 150799e** đạt [871 test trong 27 module](../docs/sessions/2026-12-20-four-db-restore.md) trên ARM64, gồm 13 test offline_restore. Tám ca bị loại khỏi lượt chạy. Mười subtest lồng không tính riêng.
 - **Gateway fc2a1f6** đạt [419 test chọn lọc trên ARM64](../docs/sessions/2026-12-20-gateway-restore.md) trong 9 module, gồm 62 gateway và 24 drill. Có 21 ca mới về bản sao và đối chứng.
 
-- **Hồi quy toàn repo** gần nhất ghi nhận [880 test trên Python 3.12.13](../docs/sessions/2026-12-20-incidents.md) ở mốc ce8982e. Sau đó đã đổi `retrieval`, `drill`, thêm `gateway` và test. Chưa có kết quả toàn repo cho mã tại 4338ff9.
+- **Hồi quy toàn repo** gần nhất ghi nhận [880 test trên Python 3.12.13](../docs/sessions/2026-12-20-incidents.md) ở mốc ce8982e. Sau đó đã đổi `retrieval`, `drill`, thêm `gateway` và test. Chưa có kết quả toàn repo cho mã tại b457092.
 - **Smoke ARM64** tại d719465 sinh được văn bản. [Hai đối chứng sau](../docs/sessions/2026-12-20-cloud-results.md) đúng chuỗi OK 0/2. Sinh được văn bản và khớp token chỉ kiểm đường chạy.
 - **Chọn lọc ARM64** gồm [93 test](../docs/sessions/2026-12-20-cloud-results.md) ở lượt sửa “phải”, [798](../docs/sessions/2026-12-20-consult-default.md) ở 8ab956d (loại cả test manifest), [392](../docs/sessions/2026-12-20-gateway.md) trong 9 module ở 254edbe và [65](../docs/sessions/2026-12-20-gateway-recovery.md) ở a78b8d4 (41 gateway, 24 drill). Các lượt chồng lấn, không cộng dồn. [26 test ban đầu](../docs/sessions/2026-12-20-offline.md) gồm cả manifest và drill.
 
