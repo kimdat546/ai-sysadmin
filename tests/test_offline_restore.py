@@ -346,22 +346,24 @@ def test_independent_reference(workspace, checkpoints, monkeypatch, case, expect
     connect = sqlite3.connect
     opened = []
 
-    def read_only(uri, **kwargs):
-        assert kwargs.get("uri") and uri.endswith("?mode=ro")
-        opened.append(uri)
-        return connect(uri, **kwargs)
+    def read_only(database, *, uri, **kwargs):
+        assert uri is True and database.endswith("?mode=ro")
+        opened.append(database)
+        return connect(database, uri=uri, **kwargs)
 
     adapter = Mock(side_effect=AssertionError("unexpected dispatch"))
     monkeypatch.setattr(sqlite3, "connect", read_only)
     monkeypatch.setattr(gateway.FixtureAdapter, "__call__", adapter)
     monkeypatch.setattr(gateway, "simulate", adapter)
+    expected_uris = [(target / name).resolve().as_uri() + "?mode=ro" for name in DATABASES]
     restore(source, target, hashes)
+    assert opened == expected_uris
     opened.clear()
     assert compare_checkpoint(target, reference) == expected
     if case in ("missing", "reversed", "missing-table"):
         assert opened == []
     else:
-        assert opened == [(target / name).resolve().as_uri() + "?mode=ro" for name in DATABASES]
+        assert opened == expected_uris
     adapter.assert_not_called()
     verify(target, hashes)
     verify(source, hashes)
