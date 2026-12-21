@@ -2,7 +2,7 @@
 
 ## Ma trận nghiệm thu V1.0
 
-**V1.0 chưa đạt, 21/12/2026 ICT.** [319/319 ca chọn lọc trên Linux ARM64](../docs/sessions/2026-12-21-linux-319.md) tại b457092 đạt đủ ba pha và đã thu hồi mọi tiến trình con. Chưa kiểm toàn repo tại mốc này. Đối chiếu tĩnh với [roadmap](../ROADMAP.md), [ticket](../BACKLOG.md) và [điều kiện vận hành](../docs/OPERATIONS.md). Kết quả dưới đây từ các lần chạy đã ghi trong handoff. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
+**V1.0 chưa đạt, 21/12/2026 ICT.** [442/442 ca chọn lọc trên Linux ARM64](../docs/sessions/2026-12-21-clean-release.md) tại 3551366, gồm E2E, phục hồi bốn DB vào runtime cài mới và rollback gói sau một giao dịch mới. Toàn bộ dùng fixture công khai trên cùng VM. Chưa chạy toàn repo tại mốc này. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
 
 | Phạm vi | Bằng chứng hiện có | Phần còn mở |
 |---|---|---|
@@ -12,7 +12,7 @@
 | V0.6 · SYS-017 | [Gateway SQLite](../docs/sessions/2026-12-20-gateway.md) tách kênh và thuê bao. Kiểm giá, quota, quyền, privacy và ngân sách trong giao dịch ghi trước khi gọi. Chỉ chuyển tuyến sau `UNUSED` và xét lại điều kiện trong cùng kỳ. Đã kiểm cạnh tranh, phát lại và [gián đoạn](../docs/sessions/2026-12-20-gateway-recovery.md). | Adapter giả, một giá cố định mỗi lượt. Chưa xác thực chứng từ, đo sử dụng hay đối soát nhà cung cấp. [Watchdog](../docs/sessions/2026-12-20-adapter-watchdog.md) dừng được worker fixture treo. Callback Python cũ vẫn đồng bộ. [Consult](../app/consult.py) mặc định không qua gateway. |
 | V0.7 · SYS-018 | [Phiếu rà dữ liệu](../docs/TRAINING.md) và [bộ kiểm metadata](manifest.py) với ví dụ giả. | Thiếu dữ liệu được duyệt và tập test độc lập cho nhiệm vụ dự kiến. Chưa huấn luyện, so với baseline hay xác minh bản quay lui. |
 | V1.0 · SYS-019 | [Drill](../app/drill.py) chỉ cho `quote-handover`. MockApproval gắn hash task và runbook, hiệu lực tối đa 5 phút. [Test](../tests/test_drill.py) kiểm sai phạm vi, hết hạn, trùng khóa, health của trích dẫn và rollback biên nhận khi trễ. Đối chiếu audit `recorded` với receipts. | Chưa xác thực người duyệt, giới hạn đồng thời và cách ly tác vụ thật, watchdog, cleanup, healthcheck và hoàn tác tác động thật. Sửa đồng bộ cả hai bảng có thể qua kiểm tra. Khóa ghi SQLite không giới hạn số adapter đang chạy. |
-| V1.0 · SYS-020 | [Phục hồi ứng dụng](../tests/test_offline_restore.py) với 4 DB tạm, mã và fixture. CLI chạy từ cây phục hồi. Tiến trình mới kiểm API ASGI, drill và gateway chỉ đọc. Đã kiểm tệp thiếu, sai, trộn mốc và bản cũ còn nguyên. | Chưa xác thực độ mới và nguồn gốc, chưa phục hồi cấu hình và runtime trên hệ thống độc lập. Chưa có E2E tác vụ được phép qua các bước kiểm soát, review bảo mật và riêng tư, xác minh tài nguyên và chi phí, chủ nghiệm thu cuối. |
+| V1.0 · SYS-020 | [14 ca mới](../docs/sessions/2026-12-21-clean-release.md) kiểm chuỗi CLI, API ASGI, lịch sử, approval, gateway, drill và phục hồi sau khi loại bỏ nguồn. Cài gói đã chốt hash, chặn writer cạnh tranh trong diễn tập, phát hiện bản cũ và trộn. Rollback 200 → 503 → 200 giữ giao dịch mới và hai khoản chưa rõ, phát lại không gọi adapter. | Cùng VM và UID, khóa hợp tác, mốc cùng nguồn. Chưa phục hồi trên hệ thống vật lý hoặc VM độc lập, chưa có chứng từ ngoài nguồn, kiểm soát ghi liên máy, E2E tác vụ thật được phép, review an toàn và riêng tư, đối soát tài nguyên và chi phí hay chủ nghiệm thu. |
 
 ### Phân biệt đối soát với hoàn tác
 
@@ -25,9 +25,11 @@
 
 [Quy trình đối soát](../docs/sessions/2026-12-20-gateway-recovery.md) giữ nguyên khoản chưa có bằng chứng. Một lượt giá 0 vẫn có thể tiêu quota. Gateway cập nhật trạng thái cuối trên dòng `attempts`, chưa có lịch sử chứng từ chống sửa. Drill dùng DB riêng, kiểm giờ sau xử lý và có thể hoàn tác việc ghi biên nhận SQLite. Thao tác đó không hủy được lần gọi đã gửi đi.
 
-**Rủi ro khi phục hồi bản cũ.** Nếu bản sao có trước giao dịch giữ chỗ, cả `pending` và `_previous` đều không thấy lần gọi đó. Trong [năm tình huống mô phỏng](../docs/OPERATIONS.md#gateway-khi-bản-sao-có-thể-thiếu-giao-dịch), `open_restore` chặn gửi việc và đối soát ghi. Mở SQLite trực tiếp vẫn có thể dự toán trên số dư cũ. Chưa chứng minh tính đầy đủ hay dừng được nguồn khác.
+**Rủi ro khi phục hồi bản cũ.** Nếu bản sao có trước giao dịch giữ chỗ, cả `pending` và `_previous` đều không thấy lần gọi đó. Trong [năm tình huống mô phỏng](../docs/OPERATIONS.md#gateway-khi-bản-sao-có-thể-thiếu-giao-dịch), `open_restore` chặn gửi việc và đối soát ghi. Mở SQLite trực tiếp vẫn có thể dự toán trên số dư cũ. Trong diễn tập cài sạch, nguồn tạm đã bị loại bỏ trước khi dựng đích. Chưa chứng minh tính đầy đủ ngoài fixture hay dừng được nguồn khác máy.
 
 ### Phạm vi các lần chạy
+
+- **SYS-017/019/020 tại 3551366** đạt [442 ca](../docs/sessions/2026-12-21-clean-release.md) trong chín nhóm. Gồm 319 ca cũ chạy lại, 93 capacity, 13 hardening, 3 sự cố và 14 ca cài sạch, tích hợp và rollback. Không cộng dồn các lượt.
 
 - **SYS-017/019/020 tại b457092** đạt [319 ca trên ARM64](../docs/sessions/2026-12-21-linux-319.md) gồm 93 gateway, 24 drill, 21 phục hồi và 181 hồi quy liên quan. Xác nhận worker tự thoát sau mất cha trong hai ca treo khi nạp worker, thu hồi cả khi PID hỏng, phân biệt mốc thiếu, sai và bản cũ còn nguyên hash. Các mốc cùng nguồn fixture.
 

@@ -28,7 +28,19 @@ Trong [bài thử](../tests/test_offline_restore.py), sau khi đóng writer và 
 - `missing` cho biết không có mốc tham chiếu. Độ mới chưa biết.
 - `conflict` báo mâu thuẫn trong cặp mốc hoặc với nội dung bản sao. Giữ nguyên các bản để điều tra, không tự chọn bản có nhiều hàng hơn.
 
-[Tám ca đối chiếu](sessions/2026-12-21-linux-319.md) đã đạt trên bốn DB fixture. Cả bốn kết quả đều **chỉ để kiểm tra**. Mốc tách khỏi manifest nhưng cùng nguồn và cùng tiến trình tạo fixture. Không phát hiện được việc nguồn đã thiếu dữ liệu trước lúc đọc, cả hai mốc cùng bị thay thế hoặc một writer khác tiếp tục ghi. Cần xác thực nguồn, đối soát giao dịch cuối của từng sổ và kiểm soát nguồn ghi duy nhất trước khi cân nhắc cấp lại quyền. Bài thử chưa phục hồi runtime từ đầu.
+[Tám ca đối chiếu](sessions/2026-12-21-linux-319.md) đã đạt trên bốn DB fixture. Cả bốn kết quả đều **chỉ để kiểm tra**. Mốc tách khỏi manifest nhưng cùng nguồn và cùng tiến trình tạo fixture. Không phát hiện được việc nguồn đã thiếu dữ liệu trước lúc đọc, cả hai mốc cùng bị thay thế hoặc một writer khác tiếp tục ghi. Cần xác thực nguồn, đối soát giao dịch cuối của từng sổ và kiểm soát nguồn ghi duy nhất trước khi cân nhắc cấp lại quyền. Bài thử đó chưa phục hồi runtime từ đầu. Ca cài sạch bên dưới kiểm thêm môi trường gói mới trên cùng VM.
+
+### Cài sạch và quay lui trên bản sao dùng một lần
+
+[Diễn tập Linux](../tests/test_clean_release.py) chỉ nhận bộ gói đã chốt hash từ bộ điều phối. Chạy pytest thông thường sẽ bỏ qua nhóm này. Không truyền đường dẫn DB vận hành. Kết quả và hash của phiên ở [handoff](sessions/2026-12-21-clean-release.md).
+
+1. Trước khi bật máy, đối chiếu Git cho mã và fixture công khai với mốc tốt. [Đóng gói](../evaluations/release_kit.py) bản tốt, bản có lỗi 503 duy nhất ở health và gói chứa [trình kiểm tra](../tests/release_probe.py) cùng hook chặn mạng. Kiểm SHA-256 từng ZIP và 20 wheel phẳng Linux ARM64. Chỉ dùng các gói đã rà, không chạy trình cài từ mạng.
+2. Trong thư mục tạm của guest, bộ chạy đặt cây kiểm thử ở `.local/checkout`, xác minh lại các gói rồi truyền `sys._release_kit = (artifacts, pins)` trong bộ nhớ tiến trình pytest cô lập. Hai dict theo tên tệp lần lượt chứa bytes và SHA-256 hex. Giữ hash bên ngoài gói. Hook phải chốt đường dẫn thực của Python trước khi che cây kiểm thử. Bắt buộc giữ namespace mạng riêng, giới hạn CPU, bộ nhớ, thời gian, thu hồi con và watchdog ngoài VM.
+3. Dưới một khóa ghi chung, chạy lần lượt các tiến trình tạo nguồn. Chờ từng tiến trình thoát. Giữ khóa độc quyền cả trên tệp workers của gateway khi sao lưu. Đọc schema, phiên bản, hàng và bộ đếm từ nguồn trước khi sao lưu, kiểm lại sau đó. Giữ mốc trong tiến trình điều phối, tách khỏi byte và hash bản sao.
+4. Loại bỏ nguồn tạm trước khi tạo đích. Cài lại môi trường Python từ gói vào thư mục mới, tạo cấu hình mới, chạy Python cách ly với HOME và TMPDIR riêng, đóng descriptor thừa. Cây kiểm thử tạm bị chặn truy cập trong lúc chạy từng tiến trình. Xác nhận lỗi khi đọc trực tiếp cây này và nguồn cũ. Giữ từng bản phục hồi ở quyền chỉ đọc khi kiểm tra. Mốc thiếu, cũ hoặc mâu thuẫn không đủ điều kiện ghi.
+5. Chỉ trong ca rollback, tạo nhánh dữ liệu dùng một lần từ mốc mới đã kiểm tra dưới khóa. Đo health ban đầu, đổi sang gói lỗi, ghi giao dịch fixture rồi xác nhận health 503. Chốt lại cả bốn sổ, cài lại bản tốt, mở cùng dữ liệu sau lỗi và kiểm health, lịch sử, khoản giữ, giao dịch phát sinh, phát lại. Không chép ngược DB cũ. Nếu mất khóa, sai schema, mất giao dịch hoặc thiếu chứng từ, dừng gửi việc và giữ khoản chưa rõ để đối soát.
+
+Đây là cách ly trong cùng một guest và cùng UID, dùng chung Python nền, kernel và filesystem. Quyền tệp có thể bị chính chủ tệp thay lại. Khóa chỉ ràng buộc các tiến trình cùng tuân thủ. Chưa có cơ chế chuyển quyền ghi vận hành giữa các máy, mốc bên thứ ba hay giao dịch nguyên tử liên DB.
 
 ## Watchdog cho adapter mô phỏng
 

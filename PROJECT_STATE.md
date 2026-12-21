@@ -1,5 +1,11 @@
 # Project state
-## Hiện hành 21/12/2026 ICT · SYS-017/019/020 đạt 319 ca trên Linux ARM64
+## Hiện hành 21/12/2026 ICT · SYS-017/019/020 cài sạch và rollback offline
+
+[Handoff, tiêu chí, hash và sổ](docs/sessions/2026-12-21-clean-release.md) từ cd7eb4f. **442/442 ca chọn lọc tại 3551366** đạt đủ 1.326 pha, thu hồi hết tiến trình con của chín nhóm. Khôi phục bốn DB sau khi loại bỏ nguồn, kiểm CLI và ASGI, lịch sử, gateway và drill. Quay lui từ gói gây lỗi health 503 về gói tốt b457092 giữ được giao dịch mới, khoản giữ và chống phát lại. Chỉ trên fixture, cùng VM và UID, dùng chung Python nền và khóa hợp tác. [V1.0](evaluations/README.md) chưa đạt.
+
+Lượt 3 dừng lúc 12:07:49, TTL tạm dừng lúc 12:07:52, watchdog thoát 0. Đọc lại đến 12:08:01 cùng ID vẫn dừng. Từ 11:35 dùng 747 giây, ước 0,1162 USD, ghi tròn 0,13 USD, còn tối đa 0,87 USD. Lịch sử 3.400 giây, còn 83.000 giây trong 24 giờ. Chưa đối soát hóa đơn.
+
+## 21/12/2026 ICT · SYS-017/019/020 đạt 319 ca trên Linux ARM64
 
 [Hai lượt và biên nhận](docs/sessions/2026-12-21-linux-319.md) từ 8acc01e. Sau khi sửa hàm theo dõi SQLite ở test phục hồi, **319/319 ca tại b457092** đạt đủ 957 pha, không trùng, đã thu hồi mọi tiến trình con của sáu nhóm. Đã kiểm chuyển khóa, mất cha, PID hỏng, tiền và quota cả giá 0, tám ca mốc phục hồi chỉ đọc. Chưa chứng minh nguồn ghi duy nhất. [V1.0](evaluations/README.md) chưa đạt.
 
