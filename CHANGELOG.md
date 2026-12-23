@@ -237,3 +237,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 23/12 ICT · [SYS-013/014](evaluations/2026-12-23-local.md) thêm runner so sánh model local dùng lại guard của pilot, bản ghi 38 lượt và phát lại nhánh hệ thống. Qwen3-VL-2B đúng ý 5/6, chưa model nào đủ tốt để tư vấn trực tiếp. Giữ `consult` mặc định không gọi model.
 
 - 23/12 ICT · SYS-023 đọc `get_machine_capacity` v1 thật qua MCP chỉ đọc, thêm bộ đọc lịch sử 24 giờ và tư vấn theo áp lực máy (PR #3, #5). Runner chấm kín chạy được trong Seatbelt trên chuỗi công khai (PR #4). Cả bộ 1.184 test đạt trên Mac. Chi phí và quota vẫn `unknown`.
+
+- 23/12 ICT · SYS-023 tách quy tắc cho việc ngắn và việc dài, sửa lỗi loại oan máy từng có áp lực cao trong 24 giờ (PR #6).

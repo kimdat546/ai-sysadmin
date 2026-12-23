@@ -4,6 +4,7 @@
 PR #3, #5 và #4 đã merge vào `feat/e480-pilot` tại afe0a80 theo quyết định của chủ. Trên Mac, cả bộ đạt **1.184 test, 30 bỏ qua, 0 lỗi** với `-W error`.
 
 - **SYS-023:** `app.machine_capacity` đã gọi MCP thật hai lần, cả hai trả lời được câu 4 GB trong 30 phút. Tại hai thời điểm đó chưa có máy phù hợp. Chi phí và quota vẫn `unknown`. Số liệu máy thật không ghi vào repo.
+- **Quy tắc theo thời lượng (PR #6):** việc từ 60 phút trở xuống xét RAM và đĩa hiện tại, áp lực 24 giờ chỉ là cảnh báo. Việc dài hơn vẫn loại khi áp lực cao hoặc chưa rõ. Đọc thật ngày 23/12 đã có một ứng viên tạm thời cho câu 4 GB trong 30 phút và không có ứng viên cho 3 giờ. Cả bộ trên Mac đạt 1.215 test, 30 bỏ qua, 0 lỗi.
 - **Runner chấm kín:** [probe công khai](evaluations/blind-transport.md) khớp token với Qwen3-0.6B và 1.7B trong Seatbelt, không đổi trần RSS. Chưa chạy lượt kín. Tạm hoãn vì chưa model nào đủ tốt.
 - **Chưa đạt V1.0:** còn dữ liệu chi phí và quota, ngưỡng và quyền theo máy, thực thi tác vụ thật, phục hồi trên máy khác và rà bảo mật.
 
