@@ -47,3 +47,11 @@ Chấm tay theo [rubric pilot](2026-12-19-pilot.md), bỏ khoảng trắng ngoà
 Cả hai lượt dừng vì trễ giám sát, chưa có đầu ra nào. Lần đầu dừng khi sinh, gap 272,2 ms. Lần hai dừng khi đếm token, gap 202,6 ms. Tải, RAM và swap đều đạt. Hai lượt này trùng thời gian tải trọng số mới về cùng đĩa, là sai sót điều phối của phiên. Đo riêng 3363 lần ngủ 100 ms không có model cho độ trễ lớn nhất 36,1 ms, đổi mức ưu tiên luồng không tạo khác biệt rõ, nên không sửa bộ giám sát.
 
 Từ đây không tải mạng khi đo. Cho câu 6 thêm một lần gọi runner, tối đa hai lượt, sau khi các model khác chạy xong. Không đổi ngưỡng, khung hay tiêu chí. Vẫn dừng thì ghi chưa đo được.
+
+## Bổ sung lúc 11:02, khi hai model lớn hơn chưa có đầu ra nào
+
+- Gemma 4 E2B câu 1 đếm được 205 token rồi dừng khi sinh vì RSS cộng 2040,6 MiB, CPU mới dùng 0,74 giây. Ước tính 1356 MiB ở bảng trên không dự báo được RSS thật. Dừng model này, không chạy lại.
+- Granite 4.2 3B câu 1 đếm được 264 token rồi dừng khi sinh vì RSS cộng 2000,9 MiB. Giữ trần 2000 MiB. Thêm đúng một cấu hình giảm bộ nhớ thật, KV cache Q8 thay cho 16 bit, giảm khoảng 75 MiB theo cấu trúc model. Vẫn vượt thì dừng hẳn. Ghi rõ khác biệt này khi so sánh.
+- Thay chỗ Gemma bằng [Qwen3-VL-2B-Instruct Q4_K_M của Qwen 52d6c8f](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/tree/52d6c8ffea26cc873ac5ad116f8631268d7eb503), Apache-2.0, 1056 MiB, 1,72 tỷ tham số ngôn ngữ. Chỉ dùng phần văn bản, không tải bộ xử lý ảnh. Model này không lớn hơn 1.7B, chọn vì vừa trần và là bản instruct mới hơn cùng nhà phát hành.
+
+Thứ tự là Qwen3-VL-2B, Granite, rồi câu 6 của 1.7B. Câu hỏi, rubric và cách chọn giữ nguyên.

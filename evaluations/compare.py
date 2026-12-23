@@ -20,7 +20,11 @@ MODELS = {
                    "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634", "gemma"),
     "granite42-3b": (WEIGHTS / "granite42-3b.gguf",
                      "cd7dd8e5c38523514d70083e4cbd88a0cecb5c8f86ef57cd0b80c15b84aa369e", "granite"),
+    "qwen3vl-2b": (WEIGHTS / "qwen3vl-2b.gguf",
+                   "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae", "chatml"),
 }
+# Granite reached 2000.9 MiB with a 16-bit KV cache. Shrink memory, never the limit.
+EXTRA = {"granite42-3b": ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]}
 NOW = "2026-12-19T12:00:00Z"
 LABELS = Path(__file__).with_name("consult-default.json")
 SYSTEM = pilot.frame(pilot.QUESTIONS[0]).split("<|im_start|>system\n")[1].split("<|im_end|>")[0]
@@ -37,7 +41,8 @@ def chat(family, system, user):
     """Follow each GGUF template with thinking disabled. The runtime adds Gemma's BOS."""
     if family == "gemma":
         return f"<|turn>system\n{system}<turn|>\n<|turn>user\n{user}<turn|>\n<|turn>model\n"
-    switch, think = (" /no_think", "<think>\n\n</think>\n\n") if family == "qwen" else ("", "<think></think>")
+    switch = " /no_think" if family == "qwen" else ""
+    think = {"qwen": "<think>\n\n</think>\n\n", "granite": "<think></think>", "chatml": ""}[family]
     return (f"<|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n{user}{switch}<|im_end|>\n"
             f"<|im_start|>assistant\n{think}")
 
@@ -156,7 +161,8 @@ def attempt(log, limits, name, prompt):
             row["base"] = dict(base)
             ids = pilot.run(path, "llama-tokenize", prompt, ["--ids"], base, row["tokenizer"])
             row["tokens"] = pilot.count(ids)
-            row["answer"] = pilot.run(path, "llama-completion", prompt, FLAGS, base, row["generation"])
+            row["answer"] = pilot.run(path, "llama-completion", prompt,
+                                      [*FLAGS, *EXTRA.get(name, [])], base, row["generation"])
             row["exits"] = [c.returncode for c in children]
     except (RuntimeError, ValueError, OSError) as exc:
         row["stop"] = str(exc)[-300:]

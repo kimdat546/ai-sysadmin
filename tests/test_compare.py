@@ -14,7 +14,8 @@ def test_qwen_frame_is_the_pilot_frame():
 
 
 @pytest.mark.parametrize("family,end", [
-    ("gemma", "<|turn>model\n"), ("granite", "<|im_start|>assistant\n<think></think>")])
+    ("gemma", "<|turn>model\n"), ("granite", "<|im_start|>assistant\n<think></think>"),
+    ("chatml", "<|im_start|>assistant\n")])
 def test_other_frames_share_content(family, end):
     text = c.raw_frame(family, QUESTION)
     assert text.endswith(end) and c.SYSTEM in text and "/no_think" not in text and "<bos>" not in text
