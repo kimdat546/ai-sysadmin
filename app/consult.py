@@ -4,7 +4,10 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
+from pydantic import TypeAdapter
+
 from app import capacity, capacity_advice
+from app.registry import UtcTimestamp, now_utc
 from app.retrieval import Parser, retrieve
 
 
@@ -69,12 +72,15 @@ def consult(question: str, now: str, respond: Callable[[str], str] | None = None
 def _reply(args):
     request = capacity_advice.parse_request(args.question)
     incident_query = capacity_advice.asks_incidents(args.question)
-    source = args.fixture or args.snapshot or args.machine_evidence
+    source = args.fixture or args.snapshot or args.machine_evidence or args.machine_capacity
     if not request and not incident_query and not (source or args.evidence or args.finance):
         return asdict(consult(args.question, args.now).final), 0
     if not request and not incident_query:
         reason = "unsupported_question"
         hint = "Hỏi “Máy nào đang có sự cố?” hoặc nêu RAM và thời lượng như “4 GB trong 30 phút”."
+    elif args.machine_capacity and (incident_query or args.evidence or args.finance):
+        reason = "unsupported_evidence_combination"
+        hint = "Tệp machine_capacity chỉ dùng tư vấn RAM, không ghép chứng cứ giá hay quyền."
     elif args.machine_evidence and (incident_query or args.evidence or args.finance):
         reason = "unsupported_evidence_combination"
         hint = "Tệp M6 chỉ dùng để tư vấn lịch sử, không ghép quyền, hóa đơn hay chẩn đoán sự cố hiện tại."
@@ -83,6 +89,12 @@ def _reply(args):
         hint = "Cần mẫu máy từ --fixture, --snapshot hoặc --machine-evidence."
     else:
         try:
+            if args.machine_capacity:
+                from app import machine_capacity
+                now = now_utc() if args.now is None else TypeAdapter(UtcTimestamp).validate_python(args.now)
+                reply = machine_capacity.advise(machine_capacity.read_file(args.machine_capacity), args.question,
+                                               now=int(now.timestamp()))
+                return dict(kind="rules", source="offline_file", model_called=False, executed=False, **reply), 0
             if incident_query:
                 return capacity_advice.incident_answer(capacity.diagnose(args)), 0
             result = capacity.assess(args, *request)
@@ -98,14 +110,17 @@ def _reply(args):
             reason, hint = "unavailable", "Không đọc được tệp chứng cứ."
         except (ValueError, OverflowError):
             reason, hint = "invalid_request", "Kiểm tra giờ UTC và giới hạn tài nguyên."
-            if args.machine_evidence:
+            if args.machine_capacity:
+                reason = "invalid_machine_capacity_or_request"
+                hint = "Kiểm tra định dạng machine_capacity v1, giờ UTC và yêu cầu RAM."
+            elif args.machine_evidence:
                 reason = "invalid_machine_evidence_or_request"
                 hint = "Kiểm tra định dạng machine_evidence v1, đơn vị, ba mã máy, giờ UTC và yêu cầu."
         else:
             return capacity_advice.answer(result), 0
     return dict(kind="abstain", text=f"Thiếu căn cứ. {hint} Không chạy tác vụ.",
                 reason=reason, executed=False, model_called=False, fallback=False,
-                **({"reserved": False, "execution_authorized": False} if args.machine_evidence else {})), 2
+                **({"reserved": False, "execution_authorized": False} if args.machine_evidence or args.machine_capacity else {})), 2
 
 
 def main(argv=None):
@@ -114,6 +129,8 @@ def main(argv=None):
     capacity.add_sources(parser, offline_only=True)
     parser.add_argument("--text", action="store_true", help="Chỉ in câu trả lời tiếng Việt")
     args = parser.parse_args(argv)
+    if args.now is None and not args.machine_capacity:
+        parser.error("--now required for this source")
     reply, code = _reply(args)
     print(reply["text"] if args.text else json.dumps(reply, ensure_ascii=False))
     return code

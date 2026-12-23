@@ -127,3 +127,23 @@ Từ gốc repo, với các phụ thuộc Python đã cài, phát lại [mẫu t
 Đổi `4 GB` thành `4 GiB` để đối chiếu: 4.000.000.000 so với 4.294.967.296 byte. Cả ba máy trong **mẫu giả** có RAM khả dụng thấp nhất trong 24 giờ là 4 GiB; đủ mức yêu cầu gốc nhưng dưới cả hai mức tính cả dự phòng của advisor (4578 / 4916 MiB). CPU 15% là trung bình **đã dùng**, không phải CPU rảnh. Không chọn máy: kể cả lịch sử đẹp hơn cũng không chứng minh RAM có thể cấp phát trong 30 phút hay chi phí bằng 0.
 
 Bỏ `--text` để xem JSON và lý do theo máy. `--now` là giờ đối chiếu độc lập; so mốc xuất, cutoff và mốc cuối từng máy với biên M6 300 giây, không dựa riêng vào nhãn “covered” trong tệp. Cửa sổ provisional, thiếu ô hoặc thiếu CPU/RAM không đủ để so mức RAM; null vẫn là chưa biết. Giờ phát lại trên chỉ để tái lập ví dụ, không làm mới dữ liệu. Chỉ nhận bản xuất CLI `infra.placement.machine_evidence` v1; sai kiểu/đơn vị, nguồn lẫn với hóa đơn/quyền, đầu ra refused hoặc khóa trùng đều bị từ chối. Không truy vấn số đo tức thời, quota, MCP hay dịch vụ. Đây không phải quyền chạy hoặc đặt chỗ.
+
+### Đọc machine_capacity v1: ứng viên tạm thời, không quyết định thay người dùng
+
+Mẫu tổng hợp được sao đúng byte từ [Infrastructure tại cff6428](https://github.com/kimdat546/infrastructure/blob/cff6428/fixtures/placement/machine-capacity-v1.example.json). Chạy ngoại tuyến:
+
+```sh
+python -m app.consult 'Tác vụ 4 GB RAM trong 30 phút nên chạy ở đâu, có phát sinh chi phí không?' --machine-capacity fixtures/machine-capacity-v1.example.json --now 2027-01-15T08:00:00Z --text
+```
+
+Đổi `GB` thành `GiB` để so sánh. Mẫu có 4 GiB khả dụng nhưng cả ba máy đều thiếu khi cộng dự phòng: 4578 MiB cho 4 GB, 4916 MiB cho 4 GiB. Trong lệnh trên, bỏ `--now` để đánh giá bằng giờ UTC hệ thống; mẫu chỉ mới khi tuổi thực trong [0,420] giây. Mẫu cũ hiển thị số nhưng không xếp hạng. Loại máy có áp lực cao tại mốc đánh giá; ưu tiên áp lực thấp trước trung bình hoặc chưa rõ. Trong mỗi nhóm, ưu tiên mức thấp nhất 24 giờ đủ dự phòng, rồi RAM hiện tại cao hơn, rồi ID. Áp lực trong cửa sổ khác thấp được cảnh báo. Bản chữ dùng đơn vị người hỏi: RAM trống làm tròn xuống, RAM cần làm tròn lên tới hai chữ số; các phép so sánh và trường byte trong JSON vẫn chính xác. `app.consult` chỉ đọc tệp, không gọi MCP. Thiếu độ phủ lịch sử không chứng minh RAM đủ cả khoảng; số đo hiện tại cũng không bảo đảm cho cả 30 phút. Chi phí và quota chưa rõ. Không chọn máy, giữ chỗ hay cấp quyền chạy.
+
+### Client MCP chỉ đọc số liệu máy (macOS)
+
+Lệnh gọi thật **chưa kiểm chứng**; chưa triển khai/chưa có token. Chỉ dùng URL HTTPS `/mcp` chính xác đã kiểm tra với chủ, không lấy URL từ đầu ra AI. Lệnh sau cần macOS login Keychain đã cấu hình, service `ai-sysadmin.infra-mcp`, hai mục generic password có account `cf-access-client-id` và `cf-access-client-secret`. Không đặt hai giá trị này trong shell, argv, biến môi trường hay tệp.
+
+```sh
+python -m app.machine_capacity '4 GB trong 30 phút' --mcp-url "$OWNER_VERIFIED_MCP_URL" --allow-network --text
+```
+
+Không cờ thì không truy cập mạng/Keychain. Chỉ POST JSON-RPC `tools/call get_machine_capacity {}` qua TLS tới URL chỉ định, không theo redirect, proxy, cookie hoặc session; chỉ hỗ trợ phản hồi JSON của Worker đã chốt, không phải client MCP đa dụng. Không dùng `--replay-at` khi đọc MCP. Cache riêng từng đích trong `.local/capacity-mcp` (thư mục 700, tệp 600, có khóa liên tiến trình), chỉ chứa phép chiếu đã kiểm và không lưu chuỗi lý do tự do. Mỗi lần đọc lại đều tính tuổi hiện tại. Không poll nền; tối thiểu 300 giây giữa hai lần thử tới một đích. Khi bị 429, ghi thời điểm chờ theo `Retry-After` (ít nhất 300 giây), trả “chưa lấy được dữ liệu”, không retry trong cùng lần gọi. Đã đo cục bộ khoảng 7.796 dòng D1 mỗi lần không cache; đây không phải báo giá. Giới hạn phản hồi 96 KiB và timeout vận chuyển 5 giây.
