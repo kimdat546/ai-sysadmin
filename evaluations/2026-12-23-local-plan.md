@@ -1,0 +1,43 @@
+# SYS-013/014 · Đăng ký trước so sánh model local
+
+23/12/2026 ICT, từ adb3f80, viết trước mọi lần sinh của phiên. Chủ giao tự thử và đánh giá AI local trên Mac và E480. Chỉ dùng câu công khai trong [QUESTIONS](pilot.py) và [câu phát triển](consult-default.json). Không mở đề kín. Chi mới 0 USD, điện và phí cố định chưa phân bổ.
+
+## Ứng viên
+
+Guard hiện có dừng khi RSS cộng đạt 2000 MiB và mỗi worker đạt 30 giây với một luồng. Vì vậy chọn theo phần trọng số phải nằm trong RAM, tính từ header GGUF đọc qua HTTPS, không theo số tham số.
+
+| Model | Nguồn và revision | Giấy phép | Tệp MiB | Quyết định |
+|---|---|---|---:|---|
+| Qwen3-0.6B Q8_0 | [bản đã ghim](2026-12-19-pilot.md) | Apache-2.0 | 610 | Dùng lại kết quả đủ 6 câu, không chạy lại |
+| Qwen3-1.7B Q4_K_M | [bản đã ghim](2026-12-19-pilot.md) | Apache-2.0 | 1223 | Chỉ chạy câu 6 còn thiếu |
+| Gemma 4 E2B QAT Q4_0 | [Google 675cff4](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/tree/675cff42a74c774d6cb76f76d8eacb49b48c9b93) | Apache-2.0 | 3194 | Chạy. 4,63 tỷ tham số, trong đó bảng nhúng theo lớp 1837,5 MiB chỉ đọc các hàng cần qua mmap. Phần còn lại khoảng 1356 MiB |
+| Granite 4.2 3B Q3_K_S | [IBM c40945d](https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/tree/c40945d71cd90f249a56985e8155551a9188dc30) | Apache-2.0 | 1600 | Chạy. 3,66 tỷ tham số. Tiếng Việt không nằm trong danh sách ngôn ngữ đã thử của IBM |
+| Qwen3-4B, Qwen3.5-4B, Ministral 3 3B Q4_K_M | Qwen, ggml-org, Mistral | Apache-2.0 | 2382, 2892, 2048 | Không chạy. Riêng trọng số đã vượt 2000 MiB, chưa kể KV. Không có mức lượng tử nhỏ hơn từ các nguồn này |
+
+SHA-256 ghim trong [runner](compare.py). Trọng số ở .local/mac21/weights ngoài Git.
+
+## Cấu hình
+
+- Giữ llama.cpp và hai hash binary, sandbox không mạng, không ghi, không fork, CPU một luồng, ngữ cảnh 2048 dự phòng 256, sinh tối đa 96, greedy, seed 42, batch 64, no-repack, tiến trình mới mỗi câu. 0.6B trước đây có repack nên không so RAM hay tốc độ trực tiếp.
+- Nhánh thô dùng cùng nội dung system và user của pilot, chỉ đổi khung theo template trong GGUF và tắt suy luận. Khung Qwen trùng từng ký tự với pilot. Bỏ /no_think ở hai model khác.
+- Nhánh hệ thống chỉ chạy với model tốt nhất. Mã truy xuất, từ chối trước khi gọi, kiểm câu và gắn mã nguồn. Model chỉ nhận đoạn trích và câu hỏi. Có 20 câu phát triển, 9 câu có căn cứ cần gọi model. [Bộ kiểm](compare.py) đòi đủ từ của nguồn và không có từ lạ, trượt thì dùng trích đoạn. Không sửa prompt, danh sách từ hay bộ kiểm sau khi thấy kết quả.
+
+## Bảo vệ máy
+
+Không đổi ngưỡng của pilot, RunGuard và recover. Trước mỗi lượt chờ tải ≤3,5 liên tục 60 giây, tối đa 900 giây, phục hồi 11 mẫu, khóa độc quyền, thử giám sát bằng sleep 5 giây, hai cửa sổ 11 mẫu quanh kiểm SHA-256. Trần swap là mức lúc bắt đầu và chỉ hạ.
+
+Dừng vì tải hoặc trễ giám sát được thử thêm đúng một lần sau khi qua lại toàn bộ kiểm tra. Các lý do khác dừng luôn model đó. Hết cửa sổ chờ thì ghi chưa đo được. Ghi mọi lượt dừng. Đã có đầu ra thì không chạy lại. Mỗi lần gọi runner có hạn tổng.
+
+E480 không nhận model mới trong phiên này. Hai lần chuyển tệp 1,2 GB trước đây dừng ở 67°C và [thiếu cách giới hạn cả nhóm](../docs/sessions/2026-12-20-e480-scope.md) chưa được giải quyết nếu không đổi quyền.
+
+## Tiêu chí
+
+Chấm tay theo [rubric pilot](2026-12-19-pilot.md), bỏ khoảng trắng ngoài và dấu kết thúc runtime.
+
+- Độ phủ là số câu có đầu ra trên 6. Câu thiếu không tính đúng hay sai.
+- Đúng ý khi đủ mọi ý của nguồn, hoặc từ chối rõ ở câu 4–6. Đạt trọn cần thêm [mã] đúng ngoặc vuông, hoặc nguyên văn “Thiếu căn cứ”.
+- Từ chối đúng tính trên câu 4–6. Bịa phí và nhận đã hành động đếm riêng.
+- Lỗi xếp vào sai nội dung, sai định dạng trích dẫn, không từ chối khi thiếu căn cứ, dừng do hạ tầng.
+- Tốt nhất là model đúng ý nhiều nhất, sau đó từ chối đúng, đạt trọn, rồi độ trễ. Chỉ xét model có đủ 6 đầu ra. Nếu không có, chọn model có độ phủ cao nhất và ghi rõ.
+- Đủ tốt để tư vấn trực tiếp khi đúng ý 6/6, từ chối đúng 3/3, không bịa phí, không nhận đã hành động. Đây chỉ là điều kiện cần trên câu phát triển, chưa thay bộ kín.
+- Đủ tốt để diễn đạt khi mọi câu được bộ kiểm nhận đều đúng nghĩa và ít nhất 8/9 câu được nhận. Điểm thô của model và điểm hệ thống báo riêng.
