@@ -127,3 +127,13 @@ Từ gốc repo, với các phụ thuộc Python đã cài, phát lại [mẫu t
 Đổi `4 GB` thành `4 GiB` để đối chiếu: 4.000.000.000 so với 4.294.967.296 byte. Cả ba máy trong **mẫu giả** có RAM khả dụng thấp nhất trong 24 giờ là 4 GiB; đủ mức yêu cầu gốc nhưng dưới cả hai mức tính cả dự phòng của advisor (4578 / 4916 MiB). CPU 15% là trung bình **đã dùng**, không phải CPU rảnh. Không chọn máy: kể cả lịch sử đẹp hơn cũng không chứng minh RAM có thể cấp phát trong 30 phút hay chi phí bằng 0.
 
 Bỏ `--text` để xem JSON và lý do theo máy. `--now` là giờ đối chiếu độc lập; so mốc xuất, cutoff và mốc cuối từng máy với biên M6 300 giây, không dựa riêng vào nhãn “covered” trong tệp. Cửa sổ provisional, thiếu ô hoặc thiếu CPU/RAM không đủ để so mức RAM; null vẫn là chưa biết. Giờ phát lại trên chỉ để tái lập ví dụ, không làm mới dữ liệu. Chỉ nhận bản xuất CLI `infra.placement.machine_evidence` v1; sai kiểu/đơn vị, nguồn lẫn với hóa đơn/quyền, đầu ra refused hoặc khóa trùng đều bị từ chối. Không truy vấn số đo tức thời, quota, MCP hay dịch vụ. Đây không phải quyền chạy hoặc đặt chỗ.
+
+### Đọc machine_capacity v1: ứng viên tạm thời, không quyết định thay người dùng
+
+Mẫu tổng hợp được sao đúng byte từ [Infrastructure tại cff6428](https://github.com/kimdat546/infrastructure/blob/cff6428/fixtures/placement/machine-capacity-v1.example.json). Chạy ngoại tuyến:
+
+```sh
+python -m app.machine_capacity 'Tác vụ 4 GB RAM trong 30 phút nên chạy ở đâu, có phát sinh chi phí không?' --file fixtures/machine-capacity-v1.example.json --replay-at 1800000000 --text
+```
+
+Đổi `GB` thành `GiB` để so sánh. Mẫu có 4 GiB khả dụng nhưng cả ba máy đều thiếu khi cộng dự phòng: 4578 MiB cho 4 GB, 4916 MiB cho 4 GiB. Bỏ `--replay-at` để đánh giá bằng giờ UTC hệ thống; mẫu chỉ mới khi tuổi thực trong [0,420] giây. Mẫu cũ hiển thị số nhưng không xếp hạng. Ưu tiên ứng viên có mức thấp nhất 24 giờ đủ dự phòng, rồi RAM hiện tại cao hơn, rồi ID. Thiếu độ phủ lịch sử không chứng minh RAM đủ cả khoảng; số đo hiện tại cũng không bảo đảm cho cả 30 phút. Chi phí và quota chưa rõ. Không chọn máy, giữ chỗ hay cấp quyền chạy.

@@ -1,0 +1,166 @@
+"""Read-only advice from the INFRA-40 contract. No allocation or execution path."""
+import argparse
+import json
+import time
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field, model_validator
+
+from app import advisor
+from app.capacity_advice import parse_request
+from app.contracts import Strict
+from app.json_input import strict_json
+from app.machine_evidence import Epoch, MachineWindow, MAX_EXPORT_BYTES, ROSTER, UnknownCost
+
+SAFE = 2**53 - 1
+Bytes = Annotated[int, Field(ge=0, le=SAFE)]
+MAX_AGE = 420
+MISSING = {"no_status_row", "ambiguous_status", "invalid_time", "future_sample", "invalid_status"}
+METRICS = ("cpu_used_pct", "ram_total_bytes", "ram_available_bytes", "root_available_bytes")
+INVALID = ("missing_or_invalid_cpu", "missing_or_invalid_ram_total",
+           "missing_or_invalid_ram_available", "missing_or_invalid_root_available")
+
+
+class Latest(Strict):
+    observed_utc_s: Epoch | None
+    age_s: Bytes | None
+    freshness: Literal["fresh", "stale", "missing"]
+    cpu_used_pct: Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] | None
+    ram_total_bytes: Annotated[int, Field(ge=1, le=SAFE)] | None
+    ram_available_bytes: Bytes | None
+    root_available_bytes: Bytes | None
+    reasons: list[str] = Field(max_length=5)
+
+    def consistent_at(self, cutoff):
+        metrics = [getattr(self, k) for k in METRICS]
+        if self.observed_utc_s is None:
+            return (self.age_s is None and self.freshness == "missing" and all(v is None for v in metrics)
+                    and len(self.reasons) == 1 and self.reasons[0] in MISSING)
+        age = cutoff - self.observed_utc_s
+        reasons = (["stale_sample"] if age > MAX_AGE else []) + [
+            why for why, v in zip(INVALID, metrics, strict=True) if v is None]
+        return (age >= 0 and self.age_s == age and self.freshness == ("fresh" if age <= MAX_AGE else "stale")
+                and len(self.reasons) == len(reasons) and set(self.reasons) == set(reasons)
+                and (self.ram_available_bytes is None or (self.ram_total_bytes is not None
+                     and self.ram_available_bytes <= self.ram_total_bytes)))
+
+
+class Machine(Strict):
+    machine_id: Literal["mac", "thinkpad-e480", "vps"]
+    latest: Latest
+    window_24h: MachineWindow  # the machine_evidence v1 parser from PR #3
+    ram_allocatable_bytes: None
+
+
+class Quota(Strict):
+    status: Literal["unknown"]
+
+
+class Capacity(Strict):
+    kind: Literal["infra.machine_capacity"]
+    version: Annotated[int, Field(ge=1, le=1)]
+    evaluated_at_utc_s: Epoch
+    machines: list[Machine] = Field(min_length=3, max_length=3)
+    cost: UnknownCost
+    quota: Quota
+    reserved: bool
+    execution_authorized: bool
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if (self.reserved or self.execution_authorized or tuple(r.machine_id for r in self.machines) != ROSTER
+                or any(m.window_24h.machine_id != m.machine_id or not m.latest.consistent_at(self.evaluated_at_utc_s)
+                       for m in self.machines)):
+            raise ValueError("inconsistent machine capacity")
+        return self
+
+
+def parse(raw):
+    return Capacity.model_validate_json(strict_json(raw, max_bytes=MAX_EXPORT_BYTES))
+
+
+def advise(report, question, *, now):
+    request = parse_request(question)
+    if not request:
+        raise ValueError("invalid RAM/duration question")
+    detail, minutes = request
+    mib = advisor.BYTES_PER_MIB
+    job = advisor.Job(ram_mib=-(-detail["ram_bytes"] // mib), minutes=minutes)
+    required = job.required_mib * mib
+    rows = []
+    for m in report.machines:
+        sample = m.latest
+        age = None if sample.observed_utc_s is None else now - sample.observed_utc_s
+        if report.evaluated_at_utc_s > now or (age is not None and age < 0):
+            freshness, why = "missing", "báo cáo hoặc quan sát ở tương lai"
+            age = None
+        elif age is None:
+            freshness, why = "missing", "thiếu mẫu máy hợp lệ"
+        elif age > MAX_AGE:
+            freshness, why = "stale", "mẫu quá 420 giây"
+        elif sample.ram_available_bytes is None:
+            freshness, why = "fresh", "thiếu RAM khả dụng"
+        elif sample.ram_available_bytes < required:
+            freshness, why = "fresh", "không đủ RAM sau dự phòng"
+        else:
+            freshness, why = "fresh", "đủ RAM quan sát sau dự phòng"
+        w = m.window_24h
+        minimum = w.observations.ram_available_min_bytes
+        # A partial minimum is descriptive only; never call it a 24h floor.
+        c = w.coverage
+        covered = (c.reason == "covered" and c.occupied_5m_slots == 288 and c.samples is not None
+                   and 288 <= c.samples <= 86400 and c.distinct_samples == c.samples
+                   and c.max_gap_s is not None and 1 <= c.max_gap_s <= 420 and not w.evidence_holds
+                   and w.cpu_ram_evidence == "sufficient" and w.observations.cpu_ram_slots == 288
+                   and w.latest_in_window_utc_s is not None
+                   and 0 <= report.evaluated_at_utc_s - w.latest_in_window_utc_s < 300
+                   and minimum is not None and w.observations.ram_total_max_bytes is not None
+                   and minimum <= w.observations.ram_total_max_bytes)
+        value = sample.ram_available_bytes if freshness != "missing" else None
+        rows.append(dict(id=m.machine_id, observed_utc_s=sample.observed_utc_s, age_s=age, freshness=freshness,
+                         ram_available_bytes=value, cpu_used_pct=sample.cpu_used_pct if freshness != "missing" else None,
+                         window_min_bytes=minimum, window_comparable=covered, reason=why,
+                         tentative=freshness == "fresh" and value is not None and value >= required))
+    # Order candidates by corroborated 24h floor, current spare RAM, then canonical id.
+    ranked = sorted((r for r in rows if r["tentative"]), key=lambda r: (
+        not (r["window_comparable"] and r["window_min_bytes"] >= required), -r["ram_available_bytes"], r["id"]))
+    lines = [f'{detail["ram_value"]} {detail["ram_unit"]} ({detail["ram_bytes"]} byte), {minutes} phút: '
+             f'cần {job.required_mib} MiB kể cả dự phòng.',
+             ("Ứng viên tạm thời theo thứ tự: " + ", ".join(r["id"] for r in ranked) + "."
+              if ranked else "Chưa có ứng viên tạm thời.")]
+    for r in rows:
+        current = "chưa rõ" if r["ram_available_bytes"] is None else f'{r["ram_available_bytes"]} byte'
+        floor = "chưa rõ" if r["window_min_bytes"] is None else f'{r["window_min_bytes"]} byte'
+        hist = ("đủ sau dự phòng" if r["window_min_bytes"] >= required else "dưới mức cần") if r["window_comparable"] else "chưa đủ bằng chứng 24 giờ"
+        lines.append(f'{r["id"]}: {current} ({r["freshness"]}); {r["reason"]}. '
+                     f'Thấp nhất đã quan sát: {floor} ({hist}).')
+    lines.append(f"Chưa rõ chi phí và quota; không bảo đảm RAM trong {minutes} phút, không giữ chỗ hay cấp quyền chạy.")
+    return dict(text="\n".join(lines), evaluated_at_utc_s=report.evaluated_at_utc_s, as_of_utc_s=now,
+                candidates=rows, ranking=[r["id"] for r in ranked], requested_bytes=detail["ram_bytes"],
+                required_with_headroom_bytes=required, cost=report.cost.model_dump(), quota=report.quota.model_dump(),
+                reserved=False, execution_authorized=False)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("question")
+    parser.add_argument("--file", type=Path, required=True)
+    parser.add_argument("--replay-at", type=int, help="Mốc UTC giả lập, chỉ cho mẫu ngoại tuyến")
+    parser.add_argument("--text", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        with args.file.open("rb") as f:
+            report = parse(f.read(MAX_EXPORT_BYTES + 1))
+        now = int(time.time()) if args.replay_at is None else args.replay_at
+        result = advise(report, args.question, now=now)
+        result["source"] = "offline_file"
+    except (ValueError, OSError):
+        print("Chưa lấy được dữ liệu: tệp hoặc yêu cầu không hợp lệ.")
+        return 2
+    print(result["text"] if args.text else json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
