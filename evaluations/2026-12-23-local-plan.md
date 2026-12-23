@@ -55,3 +55,7 @@ Từ đây không tải mạng khi đo. Cho câu 6 thêm một lần gọi runne
 - Thay chỗ Gemma bằng [Qwen3-VL-2B-Instruct Q4_K_M của Qwen 52d6c8f](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/tree/52d6c8ffea26cc873ac5ad116f8631268d7eb503), Apache-2.0, 1056 MiB, 1,72 tỷ tham số ngôn ngữ. Chỉ dùng phần văn bản, không tải bộ xử lý ảnh. Model này không lớn hơn 1.7B, chọn vì vừa trần và là bản instruct mới hơn cùng nhà phát hành.
 
 Thứ tự là Qwen3-VL-2B, Granite, rồi câu 6 của 1.7B. Câu hỏi, rubric và cách chọn giữ nguyên.
+
+## Bổ sung lúc 11:42, giới hạn chờ của cả phiên
+
+Qwen3-VL-2B câu 1 đã có đầu ra ở lượt thứ hai. Câu 2 chưa chạy vì tải máy lên 18 do tác vụ khác và hết 900 giây chờ. Theo yêu cầu của chủ, máy bận thì làm phần offline rồi kiểm tra lại, nên được gọi lại runner cho các câu còn thiếu đến 15:30 ICT hôm nay. Không câu nào quá hai lượt đã khởi động worker, riêng câu 6 của 1.7B thêm hai lượt như trên. Lượt dừng trước khi có worker vì chưa qua phục hồi không tính vào hai lượt nhưng vẫn ghi log. Sau 15:30 câu nào thiếu thì ghi chưa đo được.
