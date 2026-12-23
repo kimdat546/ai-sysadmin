@@ -34,6 +34,38 @@ def test_real_sandbox(tmp_path):
         assert b"Operation not permitted" in result.stderr
 
 
+def test_backend_discovery_is_one_completion_directory_literal(monkeypatch, tmp_path):
+    prefix = tmp_path / "prefix"
+    exe_dir = prefix / "bin"
+    exe_dir.mkdir(parents=True)
+    tokenizer, completion = (exe_dir / n for n in ("llama-tokenize", "llama-completion"))
+    weights = tmp_path / "weights"
+    for path in (tokenizer, completion, weights):
+        path.touch()
+    # Homebrew opt paths are symlinks. Verify the resolved literal, not the alias.
+    opt = prefix / "opt"
+    opt.mkdir()
+    cellar = tmp_path / "cellar ggml"
+    cellar.mkdir()
+    (opt / "ggml").symlink_to(cellar, target_is_directory=True)
+    for name in ("libomp/lib/libomp.dylib", "llama.cpp/lib/libllama.1.dylib",
+                 "llama.cpp/lib/libllama-common.1.dylib", "ggml/lib/libggml.1.dylib",
+                 "ggml/lib/libggml-base.1.dylib", "openssl@4/lib/libssl.4.dylib",
+                 "openssl@4/lib/libcrypto.4.dylib", "ggml/libexec/libggml-cpu-apple_m4.so",
+                 "llama.cpp/lib/libllama-completion-impl.dylib"):
+        path = opt / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    monkeypatch.setattr(r.p, "BIN", exe_dir)
+    monkeypatch.setattr(r.p, "HASHES", {completion: "unused", tokenizer: "unused"})
+    literal = json.dumps(str(cellar / "libexec"))
+    rule = f"(allow file-read-data (literal {literal}))"
+    listing = r.profile(completion, weights)
+    assert listing.splitlines().count(rule) == 1 and listing.count(literal) == 1
+    assert literal not in r.profile(tokenizer, weights)
+    assert listing.count(".so") == 1
+
+
 @pytest.mark.parametrize("tokens", ["[]", "[true]", "[1,1]", json.dumps([0]*1793)])
 def test_phases(monkeypatch, tokens):
     calls = []
@@ -62,20 +94,21 @@ def test_phases(monkeypatch, tokens):
 
 def test_seal(tmp_path):
     dest = tmp_path / "attempt"
+    dest.mkdir()
     outputs = iter([json.dumps(LABEL), '{"value":1,}', ""])
 
-    def labels():
-        assert (dest / "seal").read_bytes() == (dest / "scoring").read_bytes()
-        return dict.fromkeys("abc", LABEL)
-
-    result = r.batch(dest, dict.fromkeys("abc", PROMPT), lambda _: next(outputs), labels)
-    assert result["coverage"] == 2 and result["passed"] == 1 and result["total"] == 3
+    digest = r.seal_outputs(dest, dict.fromkeys("abc", PROMPT), lambda _: next(outputs))
+    assert digest == (dest / "seal").read_bytes()
+    assert r.hashlib.sha256((dest / "batch").read_bytes()).digest() == digest
+    assert json.loads((dest / "batch").read_bytes()) == {
+        "a": json.dumps(LABEL), "b": '{"value":1,}', "c": ""}
     with pytest.raises(FileExistsError):
-        r.batch(dest, {}, None, None)
+        r.seal_outputs(dest, {"a": PROMPT}, lambda _: "second")
 
 
 def test_stop(tmp_path):
     dest = tmp_path / "attempt"
+    dest.mkdir()
     seen = []
 
     def predict(value):
@@ -85,10 +118,9 @@ def test_stop(tmp_path):
         return "first"
 
     with pytest.raises(RuntimeError):
-        r.batch(dest, dict(a=1, b=2, c=3), predict, None)
+        r.seal_outputs(dest, dict(a=1, b=2, c=3), predict)
     assert seen == [1, 2] and not (dest / "seal").exists()
     assert (dest / "1").read_text() == "first"
-    assert r.batch(tmp_path / "empty", {"a": 1}, lambda _: "", None)["score"] is None
 
 
 def test_private_spawn(monkeypatch):
@@ -171,7 +203,10 @@ def test_locked_fixture(tmp_path, monkeypatch):
 
     monkeypatch.setattr(r.p, "sample", sample)
     monkeypatch.setattr(r, "infer", predict)
-    result = r.locked_run(2, hashlib.sha256(manifest).digest())
+    from evaluations import transport_tokens
+    monkeypatch.setattr(transport_tokens, "compare", lambda *args: 1)
+    result = r.locked_run(2, hashlib.sha256(manifest).digest(),
+                          model="0.6B", model_sha256=digest)
     assert seen == list(questions.values())
     assert result["coverage"] == result["total"] == 12
     assert samples == [*range(11), *range(10, 21)]

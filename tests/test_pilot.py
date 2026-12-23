@@ -120,7 +120,8 @@ class Clock:
 
 
 def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
-             after_return=0, exit_code=0, reason=None, race=False, drain=0, live=False, second_probe=None, trace_ns=0):
+             after_return=0, exit_code=0, reason=None, race=False, drain=0, live=False, second_probe=None, trace_ns=0,
+             grace_ms=None, parent_fault=False):
     """Phase costs in ms, wake lateness in ns. Worker exits after one cycle by default."""
     from unittest.mock import Mock
 
@@ -154,7 +155,16 @@ def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
 
     def poll():
         assert proc.poll.call_count <= 5
-        if not live and proc.poll.call_count > 1:
+        if not live and grace_ms is None and proc.poll.call_count > 1:
+            proc.returncode = exit_code
+        return proc.returncode
+
+    def wait(timeout=None):
+        if timeout is not None:
+            assert grace_ms is not None and timeout == 0.05
+            clock.now += int(min(grace_ms, 50) * 1_000_000)
+            if grace_ms > 50:
+                raise p.subprocess.TimeoutExpired("synthetic", timeout)
             proc.returncode = exit_code
         return proc.returncode
 
@@ -176,10 +186,13 @@ def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
             return p.TaskInfo(resident=1 << 20, total_user=50, total_system=20,
                               threads=4, running=2)
         assert pid == p.os.getpid()
+        if parent_fault:
+            raise RuntimeError("parent task info")
         return p.TaskInfo(resident=1 << 20, threads=99)
 
     proc.kill.side_effect = lambda: setattr(proc, "returncode", -9)
     proc.poll.side_effect = poll
+    proc.wait.side_effect = wait
     proc.stdout.read.side_effect = read
     proc.stderr.read.return_value = b"worker error"
     monkeypatch.setattr(p, "time", clock)
@@ -193,7 +206,8 @@ def exercise(monkeypatch, *, startup=10, io=5, probes=35, overhead=0, late=0,
             p.run(*args)
     else:
         assert p.run(*args) == "ok!"
-    proc.wait.assert_called_once()
+    assert [c.kwargs for c in proc.wait.call_args_list] == (
+        [{"timeout": 0.05}, {}] if grace_ms is not None else [{}])
     if live:
         proc.kill.assert_called_once()
         assert stats["exit"] == -9
@@ -306,6 +320,41 @@ def test_exit_during_probe(monkeypatch):
     assert requests == []
     assert stats["gap_ms"] == 40
     assert stats["wake_late_ms"] is None
+
+
+@pytest.mark.parametrize("delay,code,reason", [
+    (20, 0, None), (50, 0, None), (12, 3, "worker error"), (51, 0, "missing task info"),
+])
+def test_child_exit_grace(monkeypatch, delay, code, reason):
+    stats, requests = exercise(monkeypatch, race=True, grace_ms=delay, exit_code=code,
+                               reason=reason, live=delay > 50)
+    assert requests == []
+    assert stats["ms"] == 50 + min(delay, 50)
+
+
+def test_child_exit_grace_charged_to_lag(monkeypatch):
+    stats, _ = exercise(monkeypatch, probes=170, race=True, grace_ms=30, reason="monitor lag")
+    assert stats["lag_phase"] == "sample" and stats["sample_ms"] == 205
+
+
+def test_child_exit_grace_reaches_final_guard(monkeypatch):
+    # A guard refusing the elapsed time incl. the wait must still block the output.
+    original = p.guard
+    measured = []
+
+    def check(base, current, rss, elapsed):
+        original(base, current, rss, elapsed)
+        measured.append(elapsed)
+        if elapsed >= 0.1:
+            raise RuntimeError("synthetic elapsed limit")
+
+    monkeypatch.setattr(p, "guard", check)
+    exercise(monkeypatch, grace_ms=50, race=True, reason="synthetic elapsed limit")
+    assert measured[-1] == 0.1
+
+
+def test_parent_task_info_always_fatal(monkeypatch):
+    exercise(monkeypatch, parent_fault=True, reason="parent task info")
 
 
 def test_worker_failed(monkeypatch):
@@ -506,10 +555,15 @@ def test_repack_completion(monkeypatch, tmp_path, capsys, enabled, error, benchm
         assert entry.get("benchmark_no_repack" if benchmark else "diagnostic_no_repack", False) is enabled
     assert row.get("stop") == error
     assert ("answer" in row) == (error is None)
-    from evaluations.blind_runner import FLAGS
+    # The public pilot's default still repacks; its contract is not the blind runner's.
+    public_flags = [
+        "-n", "96", "-b", "64", "-ub", "64", "--seed", "42", "--temp", "0",
+        "--no-warmup", "--no-kv-offload", "--no-op-offload", "--no-context-shift",
+        "--no-conversation", "--no-display-prompt", "--simple-io", "--perf",
+    ]
     source = ["--no-escape", "-p", p.frame(p.QUESTIONS[5 if benchmark else 0])]
     assert first == second[:3] + [str(p.BIN / "llama-tokenize")] + second[4:17] + source + ["--ids"]
-    assert second[17:] == source + list(FLAGS) + (["--no-repack"] if enabled else [])
+    assert second[17:] == source + public_flags + (["--no-repack"] if enabled else [])
     assert p.answered_indices(rows) == ({6} if benchmark and not enabled else set())
     assert p.answered_indices(rows, benchmark=True) == ({6} if benchmark and enabled and not error else set())
     if error == "rss":
