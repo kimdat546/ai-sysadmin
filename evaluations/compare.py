@@ -170,6 +170,7 @@ def attempt(log, limits, name, prompt):
         if samples:
             row[part]["max_load"] = max(s["load"] for s in samples)
             row[part]["cpu_s"] = samples[-1]["cpu_ns"] / 1e9
+            row[part]["rss_mib"] = [(s["parent_rss_bytes"] + s["child_rss_bytes"]) >> 20 for s in samples]
     return row
 
 
