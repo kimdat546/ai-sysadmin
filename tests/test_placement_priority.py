@@ -119,10 +119,30 @@ def test_duration_limit_independent_from_machine_adviser(report):
     assert mc.advise(report, "4 GB trong 61 phút", now=NOW)["requested_bytes"] == 4_000_000_000
 
 
-@pytest.mark.parametrize(("visibility", "mb"), [("private", 8_000), ("public", 16_000)])
-def test_actions_resource_limits_and_repo_relationship(report, visibility, mb):
-    assert site(answer(report, repo=visibility, ram_mb=mb), pp.GH)["status"] != "unsuitable"
-    assert site(answer(report, repo=visibility, ram_mb=mb+1), pp.GH)["status"] == "unsuitable"
+@pytest.mark.parametrize(("visibility", "limit_gb", "last_mb", "fits_status"), [
+    ("public", 16, 13_332, "suitable"), ("private", 8, 6_665, "unknown"),
+])
+def test_actions_with_headroom_at_last_fitting_mb(report, visibility, limit_gb, last_mb, fits_status):
+    # Whole-MB CLI inputs, rounded up by capacity_job to whole MiB plus reserve.
+    limit_bytes = limit_gb * 10**9
+    for mb, expected in [(last_mb, fits_status), (last_mb + 1, "unsuitable")]:
+        demand = mc.capacity_job(mb * 10**6, 30).required_mib * 2**20
+        assert (demand <= limit_bytes) == (mb == last_mb)
+        out = answer(report, repo=visibility, ram_mb=mb, docker_credit_usd=Decimal(0))
+        assert site(out, pp.GH)["status"] == expected
+
+
+@pytest.mark.parametrize(("visibility", "mb"), [("public", 16_000), ("private", 8_000)])
+def test_cli_rejects_full_runner_ram_before_reserve(capsys, visibility, mb):
+    assert pp.main(["--kind", "repo-job", "--repo", visibility, "--sensitive", "no",
+                    "--internal-network", "no", "--ram-mb", str(mb), "--minutes", "30",
+                    "--docker-credit-usd", "0"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["recommendation"] is None and site(out, pp.GH)["status"] == "unsuitable"
+    assert not out["execution_authorized"]
+
+
+def test_actions_requires_repo_job(report):
     assert site(answer(report, repo="none"), pp.GH)["status"] == "unsuitable"
     assert site(answer(report, kind="generic"), pp.GH)["status"] == "unsuitable"
 
@@ -156,6 +176,7 @@ def test_generic_credit_budget(report, credit, expected, fallback):
 def test_light_prefers_workers_to_docker_even_with_reported_credit(report):
     out = answer(report, **LIGHT, docker_credit_usd=Decimal("1"))
     assert (out["recommendation"], out["fallback"]) == (pp.CF, pp.DOCKER)
+    assert site(out, pp.DOCKER)["billing_warning"] in pp.render(out)
     assert site(out, pp.DOCKER)["estimate"]["size"] == "micro"
 
 
@@ -170,3 +191,11 @@ def test_reserve_exceeds_largest_size_or_rounds_credit_up(report):
 def test_cli_rejects_invalid_credit(credit, capsys):
     assert pp.main(["--docker-credit-usd", credit]) == 2
     assert not json.loads(capsys.readouterr().out)["execution_authorized"]
+
+@pytest.mark.parametrize("credit", [None, Decimal("0.14")])
+def test_docker_recommendation_warns_to_stop_even_with_enough_credit(report, credit):
+    out = answer(report, kind="generic", docker_credit_usd=credit)
+    assert out["recommendation"] == pp.DOCKER
+    warning = site(out, pp.DOCKER)["billing_warning"]
+    assert all(term in warning for term in ("hết credit", "vẫn chạy", "tính phí", "dừng sandbox"))
+    assert warning in pp.render(out)

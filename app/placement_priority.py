@@ -29,6 +29,8 @@ class Work(Strict):
 CF, DOCKER, GH = "cloudflare-workers-free", "docker-sandbox-cloud", "github-actions"
 NAMES = {CF: "Cloudflare Workers Free", DOCKER: "Docker Sandbox cloud", GH: "GitHub Actions",
          "vps": "VPS", "thinkpad-e480": "ThinkPad", "mac": "Mac"}
+DOCKER_BILLING_WARNING = ("Nếu hết credit giữa chừng, sandbox vẫn chạy và có thể bị tính phí; "
+                          "hãy dừng sandbox khi xong việc.")
 LABEL = {"suitable": "phù hợp", "unsuitable": "không phù hợp", "unknown": "chưa rõ"}
 FIELDS = {"kind": "loại việc (HTTP nhẹ, cron, job của repo hay việc chung)",
           "repo": "repo public/private hay không dùng repo",
@@ -37,7 +39,10 @@ FIELDS = {"kind": "loại việc (HTTP nhẹ, cron, job của repo hay việc ch
 
 
 def _site(site, status, reason, *, conditional=False):
-    return dict(site=site, status=status, reason=reason, conditional=conditional)
+    row = dict(site=site, status=status, reason=reason, conditional=conditional)
+    if site == DOCKER:
+        row["billing_warning"] = DOCKER_BILLING_WARNING
+    return row
 
 
 def _workers(w):
@@ -62,8 +67,12 @@ def _workers(w):
 DOCKER_SIZES = (("micro", 1, 2), ("small", 2, 4), ("medium", 4, 8), ("large", 8, 16), ("xl", 16, 32))
 
 
+def _required_bytes(w):
+    return mc.capacity_job(w.ram_mb * 1_000_000, w.minutes).required_mib * advisor.BYTES_PER_MIB
+
+
 def _docker(w):
-    demand = mc.capacity_job(w.ram_mb * 1_000_000, w.minutes).required_mib * advisor.BYTES_PER_MIB
+    demand = _required_bytes(w)
     size = next((s for s in DOCKER_SIZES if s[2] * 2**30 >= demand), None)
     if size is None:
         return _site(DOCKER, "unsuitable", "RAM kể cả dự phòng vượt cỡ lớn nhất (32 GiB)")
@@ -86,9 +95,9 @@ def _docker(w):
 def _actions(w):
     if w.kind != "repo-job" or w.repo == "none":
         return _site(GH, "unsuitable", "không phải job phát triển phần mềm của chính repo")
-    ram_mb = 16_000 if w.repo == "public" else 8_000
-    if w.ram_mb > ram_mb:
-        return _site(GH, "unsuitable", f"vượt {ram_mb // 1000} GB RAM của runner Linux chuẩn")
+    ram_gb = 16 if w.repo == "public" else 8
+    if _required_bytes(w) > ram_gb * 10**9:
+        return _site(GH, "unsuitable", f"RAM kể cả dự phòng vượt {ram_gb} GB của runner Linux chuẩn")
     if w.repo == "public":
         return _site(GH, "suitable", "job của repo public vừa runner Linux chuẩn; compute không tính phí")
     if w.private_compute_exhausted:
@@ -159,6 +168,8 @@ def render(out):
             fallback = out["fallback"]
             lines.append(f'Nếu hạn mức hoặc credit không đủ: {NAMES[fallback]} phù hợp theo số liệu hiện có.'
                          if fallback else "Chưa có nơi dự phòng đủ bằng chứng.")
+        if DOCKER in (pick["site"], out["fallback"]):
+            lines.append(next(s["billing_warning"] for s in sites if s["site"] == DOCKER))
     elif out["scope"] != "ok":
         lines = ["Chưa đề xuất: " + sites[0]["reason"] + "."]
     else:
