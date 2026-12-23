@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from app import advisor
+from app import advisor, capacity_pressure
 from app.capacity_advice import parse_request
 from app.contracts import Strict
 from app.json_input import strict_json
@@ -16,6 +16,8 @@ from app.machine_evidence import Epoch, MachineWindow, MAX_EXPORT_BYTES, ROSTER,
 SAFE = 2**53 - 1
 Bytes = Annotated[int, Field(ge=0, le=SAFE)]
 MAX_AGE = 420
+DISK_MIN_BYTES = 20_000_000_000  # placement::classify, SI GB
+RANK = {"low": 0, "medium": 1, "unknown": 2, "high": 3}
 MISSING = {"no_status_row", "ambiguous_status", "invalid_time", "future_sample", "invalid_status"}
 METRICS = ("cpu_used_pct", "ram_total_bytes", "ram_available_bytes", "root_available_bytes")
 INVALID = ("missing_or_invalid_cpu", "missing_or_invalid_ram_total",
@@ -76,8 +78,15 @@ class Capacity(Strict):
         return self
 
 
-def parse(raw):
-    return Capacity.model_validate_json(strict_json(raw, max_bytes=MAX_EXPORT_BYTES))
+def parse(raw, *, cached=False):
+    report = Capacity.model_validate_json(strict_json(raw, max_bytes=MAX_EXPORT_BYTES))
+    rows = []
+    for m in report.machines:
+        w = m.window_24h
+        history = w.model_copy(update={"pressure_reasons": capacity_pressure.codes(w.pressure_reasons, cached=cached),
+                                       "unknown_signals": []})
+        rows.append(m.model_copy(update={"window_24h": history}))
+    return report.model_copy(update={"machines": rows})
 
 
 def read_file(path):
@@ -98,7 +107,7 @@ def _ram_text(value, unit, *, round_up=False):
 
 
 def advise(report, question, *, now):
-    request = parse_request(question)
+    request = parse_request(question, allow_hours=True)
     if not request:
         raise ValueError("invalid RAM/duration question")
     detail, minutes = request
@@ -118,14 +127,8 @@ def advise(report, question, *, now):
             freshness, why = "missing", "thiếu mẫu máy hợp lệ"
         elif age > MAX_AGE:
             freshness, why = "stale", "mẫu quá 420 giây"
-        elif pressure == "high":
-            freshness, why = "fresh", "loại do áp lực cao tại mốc đánh giá"
-        elif sample.ram_available_bytes is None:
-            freshness, why = "fresh", "thiếu RAM khả dụng"
-        elif sample.ram_available_bytes < required:
-            freshness, why = "fresh", "không đủ RAM sau dự phòng"
         else:
-            freshness, why = "fresh", "đủ RAM quan sát sau dự phòng"
+            freshness, why = "fresh", None
         minimum = w.observations.ram_available_min_bytes
         # A partial minimum is descriptive only; never call it a 24h floor.
         c = w.coverage
@@ -133,20 +136,39 @@ def advise(report, question, *, now):
                    and 288 <= c.samples <= 86400 and c.distinct_samples == c.samples
                    and c.max_gap_s is not None and 1 <= c.max_gap_s <= 420 and not w.evidence_holds
                    and w.cpu_ram_evidence == "sufficient" and w.observations.cpu_ram_slots == 288
+                   and w.observations.cpu_avg_pct is not None
                    and w.latest_in_window_utc_s is not None
                    and 0 <= report.evaluated_at_utc_s - w.latest_in_window_utc_s < 300
                    and minimum is not None and w.observations.ram_total_max_bytes is not None
                    and minimum <= w.observations.ram_total_max_bytes)
         value = sample.ram_available_bytes if freshness != "missing" else None
+        disk = sample.root_available_bytes if freshness != "missing" else None
+        if why is None:
+            if value is None:
+                why = "thiếu RAM khả dụng"
+            elif value < required:
+                why = "không đủ RAM sau dự phòng"
+            elif disk is None:
+                why = "thiếu số đo đĩa trống"
+            elif disk < DISK_MIN_BYTES:
+                why = "đĩa trống dưới 20 GB"
+            elif minutes > 60:
+                if {pressure, w.window_pressure} & {"unknown", "high"}:
+                    why = "áp lực 24 giờ cao hoặc chưa rõ, không xét cho việc dài"
+                elif not covered:
+                    why = "thiếu bằng chứng RAM trong đủ 24 giờ"
+                elif minimum < required:
+                    why = "RAM thấp nhất 24 giờ chưa đủ sau dự phòng"
         rows.append(dict(id=m.machine_id, observed_utc_s=sample.observed_utc_s, age_s=age, freshness=freshness,
                          ram_available_bytes=value, cpu_used_pct=sample.cpu_used_pct if freshness != "missing" else None,
-                         window_min_bytes=minimum, window_comparable=covered, reason=why,
+                         root_available_bytes=disk, window_min_bytes=minimum, window_comparable=covered,
+                         reason=why or "đủ RAM quan sát sau dự phòng và đủ đĩa",
                          pressure_at_reference=pressure, window_pressure=w.window_pressure,
-                         tentative=(freshness == "fresh" and pressure != "high" and value is not None
-                                    and value >= required)))
-    # Low pressure first, then corroborated 24h floor, available RAM and ID.
+                         pressure_reasons=capacity_pressure.codes(w.pressure_reasons, cached=True), tentative=why is None))
     ranked = sorted((r for r in rows if r["tentative"]), key=lambda r: (
-        r["pressure_at_reference"] != "low", not (r["window_comparable"] and r["window_min_bytes"] >= required), -r["ram_available_bytes"], r["id"]))
+        max(RANK[r["pressure_at_reference"]], RANK[r["window_pressure"]]),
+        not (r["window_comparable"] and r["window_min_bytes"] >= required),
+        -r["ram_available_bytes"], r["id"]))
     unit = detail["ram_unit"]
     lines = [f'{_ram_text(detail["ram_bytes"], unit)} RAM trong {minutes} phút: '
              f'cần {_ram_text(required, unit, round_up=True)} kể cả dự phòng.',
@@ -161,13 +183,18 @@ def advise(report, question, *, now):
                 ) if r["window_comparable"] else "chưa đủ bằng chứng 24 giờ"
         warnings = []
         if r["pressure_at_reference"] != "low":
-            warnings.append(f'áp lực tại mốc đánh giá {_PRESSURE_VI[r["pressure_at_reference"]]}')
-        if r["window_pressure"] != "low":
-            warnings.append(f'áp lực trong 24 giờ {_PRESSURE_VI[r["window_pressure"]]}')
+            warnings.append(f'áp lực xấu nhất trong 24 giờ: {_PRESSURE_VI[r["pressure_at_reference"]]}')
+        if r["window_pressure"] != "low" and r["window_pressure"] != r["pressure_at_reference"]:
+            warnings.append(f'áp lực trong cửa sổ quan sát: {_PRESSURE_VI[r["window_pressure"]]}')
+        if r["pressure_reasons"]:
+            warnings.append(", ".join(capacity_pressure.describe(code) for code in r["pressure_reasons"]))
+        if r["tentative"] and r["window_min_bytes"] is not None and r["window_min_bytes"] < required:
+            warnings.append("RAM từng xuống dưới mức cần; đọc lại số liệu ngay trước khi chạy")
         warning = " Cảnh báo: " + "; ".join(warnings) + "." if warnings else ""
+        pressure_note = " Áp lực xấu nhất trong 24 giờ: thấp." if r["pressure_at_reference"] == "low" else ""
         lines.append(f'{r["id"]}: RAM trống {current} ({_FRESH_VI[r["freshness"]]}, {age}); '
-                     f'CPU đã dùng {cpu}; {r["reason"]}. Thấp nhất đã quan sát trong 24 giờ: '
-                     f'{minimum} ({hist}).{warning}')
+                     f'CPU đã dùng {cpu}; đĩa trống {_ram_text(r["root_available_bytes"], "GB")}; {r["reason"]}. '
+                     f'RAM thấp nhất đã quan sát trong 24 giờ: {minimum} ({hist}).{pressure_note}{warning}')
     lines.append(f"Chưa rõ chi phí và quota; không bảo đảm RAM trong {minutes} phút, không giữ chỗ hay cấp quyền chạy.")
     return dict(text="\n".join(lines), evaluated_at_utc_s=report.evaluated_at_utc_s, as_of_utc_s=now,
                 candidates=rows, ranking=[r["id"] for r in ranked], requested_bytes=detail["ram_bytes"],
@@ -188,7 +215,7 @@ def main(argv=None):
     from app import capacity_mcp
     try:
         if args.mcp_url is not None:
-            if args.replay_at is not None or not parse_request(args.question):
+            if args.replay_at is not None or not parse_request(args.question, allow_hours=True):
                 raise ValueError("invalid live options")
             report = capacity_mcp.fetch(args.mcp_url, allow_network=args.allow_network)
         else:

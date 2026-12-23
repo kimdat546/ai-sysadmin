@@ -90,23 +90,68 @@ def test_duplicate_and_excess_size():
             mc.parse(bad)
 
 
-def test_pressure_before_ram_and_history(packet):
+@pytest.mark.parametrize("minutes,qualified", [(30, True), (60, True), (61, False), (180, False)])
+def test_duration_changes_pressure_gate_not_authority(packet, minutes, qualified):
     for i, row in enumerate(packet["machines"]):
         row["latest"]["ram_available_bytes"] = (8 - i) * 2**30
+        row["window_24h"]["observations"]["ram_available_min_bytes"] = 5 * 2**30
     mac, pc, vps = (r["window_24h"] for r in packet["machines"])
-    mac["pressure_at_reference"] = "high"
-    pc["pressure_at_reference"] = "medium"
-    vps["window_pressure"] = "high"
-    out = answer(packet)
-    assert out["ranking"] == ["vps", "thinkpad-e480"]
-    assert not out["candidates"][0]["tentative"]
-    assert "áp lực cao" in out["candidates"][0]["reason"]
-    assert "CPU đã dùng 15%" in out["text"]
-    assert "áp lực tại mốc đánh giá trung bình" in out["text"]
-    assert "áp lực trong 24 giờ cao" in out["text"]
-    pc["pressure_at_reference"] = "unknown"
-    assert answer(packet)["ranking"] == ["vps", "thinkpad-e480"]
-    assert "áp lực tại mốc đánh giá chưa rõ" in answer(packet)["text"]
+    mac.update(pressure_at_reference="high", window_pressure="high", pressure_reasons=["minimum free disk < 20 GB"])
+    pc.update(pressure_at_reference="medium", window_pressure="medium")
+    out = answer(packet, q=Q.replace("30 phút", f"{minutes} phút"))
+    assert out["ranking"] == (["vps", "thinkpad-e480", "mac"] if qualified else ["vps", "thinkpad-e480"])
+    assert out["candidates"][0]["tentative"] is qualified
+    assert "áp lực xấu nhất trong 24 giờ: cao" in out["text"] and "đĩa từng còn dưới 20 GB" in out["text"]
+    assert "CPU đã dùng 15%" in out["text"] and "đĩa trống 96,63 GB" in out["text"]
+    assert "selected" not in out and not out["reserved"] and not out["execution_authorized"]
+
+
+@pytest.mark.parametrize(("root", "accepted"), [(20_000_000_000, True), (19_999_999_999, False), (None, False)])
+@pytest.mark.parametrize("minutes", [60, 61])
+def test_disk_exact_threshold_and_null(packet, root, accepted, minutes):
+    m = packet["machines"][0]
+    m["latest"].update(ram_available_bytes=7 * 2**30, root_available_bytes=root,
+                       reasons=["missing_or_invalid_root_available"] if root is None else [])
+    m["window_24h"]["observations"]["ram_available_min_bytes"] = 5 * 2**30
+    out = answer(packet, q=Q.replace("30 phút", f"{minutes} phút"))
+    assert out["candidates"][0]["root_available_bytes"] == root
+    assert out["candidates"][0]["tentative"] is accepted
+
+
+@pytest.mark.parametrize("field", ["pressure_at_reference", "window_pressure"])
+@pytest.mark.parametrize("band", ["high", "unknown"])
+def test_long_work_rejects_either_historical_band(packet, field, band):
+    m = packet["machines"][0]
+    m["latest"]["ram_available_bytes"] = 7 * 2**30
+    m["window_24h"]["observations"]["ram_available_min_bytes"] = 5 * 2**30
+    m["window_24h"][field] = band
+    assert answer(packet)["ranking"] == ["mac"]
+    assert answer(packet, q=Q.replace("30 phút", "3 giờ"))["ranking"] == []
+
+
+def test_short_policy_orders_unknown_between_medium_and_high(packet):
+    for m, band in zip(packet["machines"], ("high", "unknown", "medium"), strict=True):
+        m["latest"]["ram_available_bytes"] = 7 * 2**30
+        m["window_24h"]["pressure_at_reference"] = band
+    assert answer(packet)["ranking"] == ["vps", "thinkpad-e480", "mac"]
+    # In a partial window the reference can be unknown while a high warning is observed.
+    packet["machines"][0]["window_24h"].update(pressure_at_reference="unknown", window_pressure="high")
+    assert answer(packet)["ranking"] == ["vps", "thinkpad-e480", "mac"]
+
+
+def test_long_needs_corroborated_minimum_and_short_warns(packet):
+    m = packet["machines"][0]
+    m["latest"]["ram_available_bytes"] = 7 * 2**30
+    assert answer(packet)["ranking"] == ["mac"]
+    assert "đọc lại số liệu ngay trước khi chạy" in answer(packet)["text"]
+    q = Q.replace("30 phút", "3 giờ")
+    assert not answer(packet, q=q)["ranking"]
+    minimum = answer(packet)["required_with_headroom_bytes"]
+    m["window_24h"]["observations"]["ram_available_min_bytes"] = minimum
+    assert answer(packet, q=q)["ranking"] == ["mac"]
+    m["window_24h"]["coverage"]["occupied_5m_slots"] = 287
+    assert not answer(packet, q=q)["ranking"]
+    assert answer(packet)["ranking"] == ["mac"]
 
 
 @pytest.mark.parametrize(("unit", "divisor"), [("GB", 10**9), ("GiB", 2**30)])
@@ -150,3 +195,34 @@ def test_consult_uses_same_offline_advice_without_mcp(packet, tmp_path, capsys, 
     assert capsys.readouterr().out.rstrip() == result["text"]
     assert consult.main([*args, "--finance", str(tmp_path / "do-not-read")]) == 2
     assert not json.loads(capsys.readouterr().out)["reserved"]
+
+
+def test_consult_three_hours_same_as_180_minutes(packet, tmp_path, capsys):
+    from app import consult
+    m = packet["machines"][0]
+    m["latest"]["ram_available_bytes"] = 6 * 2**30
+    m["window_24h"]["observations"]["ram_available_min_bytes"] = 5 * 2**30
+    m["window_24h"].update(pressure_at_reference="high", window_pressure="high",
+                           pressure_reasons=["minimum free disk < 20 GB"])
+    path = tmp_path / "synthetic.json"
+    path.write_text(json.dumps(packet))
+    for duration, ranked in [("30 phút", ["mac"]), ("3 giờ", []), ("180 phút", [])]:
+        question = Q.replace("30 phút", duration)
+        assert consult.main([question, "--machine-capacity", str(path), "--now", "2027-01-15T08:00:00Z"]) == 0
+        out = json.loads(capsys.readouterr().out)
+        assert out["ranking"] == ranked
+        assert out["text"] == answer(packet, q=question)["text"]
+
+
+@pytest.mark.parametrize(("wire", "code"), [
+    ("minimum free disk < 50 GB", "disk_lt50"), ("peak memory used ≥ 85%", "ram_ge85"),
+    ("peak memory used ≥ 70%", "ram_ge70"), ("swap used ≥ 25% of contemporaneous total", "swap_quarter"),
+    ("swap used ≥ 256 MiB", "swap_256mib"), ("macOS memory pressure 2 ≥ warn", "mac_memory"),
+    ("macOS thermal state 2 ≥ serious", "mac_thermal_serious"), ("macOS thermal state fair", "mac_thermal_fair"),
+    ("peak CPU temperature °C 87.5 ≥ 80", "temp_medium"), ("peak PSI io some % 25 ≥ 20", "psi_io_high"),
+    ("peak PSI memory some % 1.1 ≥ 1", "psi_memory_medium"), ("peak CPU temperature °C 200 ≥ 90", "other"),
+    ("CPU speed limit 100% < 100", "other"), ("arbitrary string", "other"),
+])
+def test_reason_projection_is_finite(packet, wire, code):
+    packet["machines"][0]["window_24h"]["pressure_reasons"] = [wire]
+    assert answer(packet)["candidates"][0]["pressure_reasons"] == [code]
