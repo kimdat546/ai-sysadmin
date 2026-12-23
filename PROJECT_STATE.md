@@ -1,5 +1,13 @@
 # Project state
-## Hiện hành 23/12/2026 ICT · SYS-013/014 so sánh model local
+## Hiện hành 23/12/2026 ICT · SYS-023 đọc số liệu máy thật
+
+PR #3, #5 và #4 đã merge vào `feat/e480-pilot` tại afe0a80 theo quyết định của chủ. Trên Mac, cả bộ đạt **1.184 test, 30 bỏ qua, 0 lỗi** với `-W error`.
+
+- **SYS-023:** `app.machine_capacity` đã gọi MCP thật hai lần, cả hai trả lời được câu 4 GB trong 30 phút. Tại hai thời điểm đó chưa có máy phù hợp. Chi phí và quota vẫn `unknown`. Số liệu máy thật không ghi vào repo.
+- **Runner chấm kín:** [probe công khai](evaluations/blind-transport.md) khớp token với Qwen3-0.6B và 1.7B trong Seatbelt, không đổi trần RSS. Chưa chạy lượt kín. Tạm hoãn vì chưa model nào đủ tốt.
+- **Chưa đạt V1.0:** còn dữ liệu chi phí và quota, ngưỡng và quyền theo máy, thực thi tác vụ thật, phục hồi trên máy khác và rà bảo mật.
+
+## 23/12/2026 ICT · SYS-013/014 so sánh model local
 
 [Báo cáo và khuyến nghị](evaluations/2026-12-23-local.md), [handoff](docs/sessions/2026-12-23-local.md) từ adb3f80. **Chưa model nào đủ tốt để tư vấn trực tiếp.** Đúng ý trên sáu câu công khai là Qwen3-VL-2B 5/6, Qwen3-1.7B 4/6, Qwen3-0.6B 2/6, Granite 4.2 3B 1/5. Không model nào có câu đạt trọn. Gemma 4 E2B chưa đo được vì vượt trần RSS 2000 MiB.
 

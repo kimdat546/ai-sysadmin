@@ -140,7 +140,7 @@ python -m app.consult 'Tác vụ 4 GB RAM trong 30 phút nên chạy ở đâu, 
 
 ### Client MCP chỉ đọc số liệu máy (macOS)
 
-Lệnh gọi thật **chưa kiểm chứng**; chưa triển khai/chưa có token. Chỉ dùng URL HTTPS `/mcp` chính xác đã kiểm tra với chủ, không lấy URL từ đầu ra AI. Lệnh sau cần macOS login Keychain đã cấu hình, service `ai-sysadmin.infra-mcp`, hai mục generic password có account `cf-access-client-id` và `cf-access-client-secret`. Không đặt hai giá trị này trong shell, argv, biến môi trường hay tệp.
+Đã gọi thật thành công từ Mac ngày 23/12/2026 bằng service token chỉ đọc. Chỉ dùng URL HTTPS `/mcp` chính xác đã kiểm tra với chủ, không lấy URL từ đầu ra AI. Lệnh sau cần macOS login Keychain đã cấu hình, service `ai-sysadmin.infra-mcp`, hai mục generic password có account `cf-access-client-id` và `cf-access-client-secret`. Không đặt hai giá trị này trong shell, argv, biến môi trường hay tệp.
 
 ```sh
 python -m app.machine_capacity '4 GB trong 30 phút' --mcp-url "$OWNER_VERIFIED_MCP_URL" --allow-network --text
