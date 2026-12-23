@@ -52,4 +52,4 @@ V1 gate: policy denial incl stale/unknown, schema validation, budget atomicity, 
 
 [27 ca tiếng Việt, cách chấm và kế hoạch CPU](2026-12-19-vi.md) · chỉ tự thử trình chấm, chưa đo model.
 
-[Rà vi v1 và giao thức tập kín](2026-12-19-heldout.md). Các mốc CPU trên là đề xuất ban đầu. Kết quả thử model với câu công khai nằm trong ma trận.
+[Rà vi v1 và giao thức tập kín](2026-12-19-heldout.md). [Probe ID công khai trên Mac, ranh giới sinh và chấm](blind-transport.md). Các mốc CPU trên là đề xuất ban đầu. Kết quả thử model với câu công khai nằm trong ma trận.

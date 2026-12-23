@@ -177,11 +177,19 @@ def worker_input(prompt):
         yield channel
 
 
-def run(model, tool, prompt, flags, base, stats, context=CONTEXT, *, private_profile=None, enforce=None):
+def run(model, tool, prompt, flags, base, stats, context=CONTEXT, *, private_profile=None, enforce=None,
+        fd_source=False, public_trace=False):
     if private_profile is not None and (not private_profile or enforce is None):
         raise ValueError("missing private controls")
     check = guard if enforce is None else enforce
-    source = ["--stdin"] if private_profile else ["-p", prompt]
+    if fd_source and (not private_profile or tool != "llama-completion"):
+        raise ValueError("unexpected descriptor transport")
+    if public_trace:
+        from evaluations.transport_probe import TEXT
+        if not fd_source or prompt != TEXT or "--verbose-prompt" not in flags:
+            raise ValueError("trace is public-fixture only")
+    source = (["--binary-file", "/dev/fd/0"] if fd_source else
+              ["--stdin"] if private_profile else ["-p", prompt])
     cmd = ["/usr/bin/sandbox-exec", "-p", private_profile or PROFILE, str(BIN / tool),
            "--offline", "-m", str(model), "-t", "1", "-tb", "1",
            "-c", str(context), "-ngl", "0", "--device", "none", "--no-escape", *source, *flags]
@@ -290,7 +298,17 @@ def run(model, tool, prompt, flags, base, stats, context=CONTEXT, *, private_pro
     if private_profile:
         if not stats["child"]:
             raise RuntimeError("missing RSS")
-        return out.decode().strip()
+        if fd_source:
+            receipt = f"Read {len(prompt.encode('utf-8'))} bytes from binary file /dev/fd/0".encode()
+            if err.splitlines().count(receipt) != 1:
+                raise RuntimeError("private pipe receipt missing")
+        if public_trace:
+            from evaluations.transport_tokens import completion_ids
+            return completion_ids(err)
+        try:
+            return out.decode().strip()
+        except UnicodeError:
+            raise RuntimeError("private worker output invalid") from None
     stats["timing"] = [s for s in err.decode(errors="replace").splitlines()
                        if "eval time" in s or "load time" in s]
     return out.decode().strip()

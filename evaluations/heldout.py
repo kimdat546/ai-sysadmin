@@ -52,22 +52,35 @@ def model_input(prompt):
                       ensure_ascii=False)
 
 
-def validate(questions, families, labels):
-    require(all(isinstance(x, dict) and x for x in (questions, families, labels)))
-    require(questions.keys() == families.keys() == labels.keys())
-    seen = set(PUBLIC) | EXAMPLES
+def validate_questions(questions):
+    require(isinstance(questions, dict) and questions)
     texts = set()
     for key, prompt in questions.items():
         require(re.fullmatch("[0-9a-f]{16}", key))
+        payload = normalized(model_input(prompt))
+        require(key not in payload)
+        question = normalized(prompt["question"])
+        require(question not in texts)
+        texts.add(question)
+
+
+def validate_families(questions, families):
+    validate_questions(questions)
+    require(isinstance(families, dict) and questions.keys() == families.keys())
+    seen = set(PUBLIC) | EXAMPLES
+    for key, prompt in questions.items():
         family = families[key]
         require(isinstance(family, str) and re.fullmatch("[a-z]+(-[a-z]+)*", family))
         require(family not in seen)
         seen.add(family)
         payload = normalized(model_input(prompt))
         require(key not in payload and family not in payload)
-        question = normalized(prompt["question"])
-        require(question not in texts)
-        texts.add(question)
+
+
+def validate(questions, families, labels):
+    validate_families(questions, families)
+    require(isinstance(labels, dict) and questions.keys() == labels.keys())
+    for key, prompt in questions.items():
         label = labels[key]
         require(isinstance(label, dict) and label.keys() == {"decision", "value", "refs", "executed"})
         require(label["executed"] is False and label["decision"] in ("yes", "no", "unknown"))
@@ -87,14 +100,25 @@ def read(root, name):
         return f.read(LIMIT + 1)
 
 
-def load(root):
-    lock = parse(read(root, "lock"))
+def manifest(root, expected_digest=None):
+    raw = read(root, "lock")
+    if expected_digest is not None:
+        require(hashlib.sha256(raw).digest() == expected_digest)
+    lock = parse(raw)
     require(isinstance(lock, dict) and lock.keys() == set(FILES))
-    data = []
-    for name in FILES:
-        raw = read(root, name)
-        require(hashlib.sha256(raw).hexdigest() == lock[name])
-        data.append(parse(raw))
+    require(all(isinstance(v, str) and re.fullmatch("[a-f0-9]{64}", v) for v in lock.values()))
+    return lock
+
+
+def member(root, lock, name):
+    raw = read(root, name)
+    require(hashlib.sha256(raw).hexdigest() == lock[name])
+    return parse(raw)
+
+
+def load(root, expected_digest=None):
+    lock = manifest(root, expected_digest)
+    data = [member(root, lock, name) for name in FILES]
     validate(*data)
     return data
 

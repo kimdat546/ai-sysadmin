@@ -1,0 +1,197 @@
+"""Synthetic questions and labels. Never use the project's held-out directory."""
+import hashlib
+import json
+import os
+
+import pytest
+
+from evaluations import blind_runner as r, transport_tokens as t
+
+LABEL = {"decision": "yes", "value": 1, "refs": [1], "executed": False}
+PIN = hashlib.sha256(b"fake weights").hexdigest()
+
+
+@pytest.fixture
+def toy(tmp_path, monkeypatch):
+    root = tmp_path / "toy"
+    root.mkdir()
+    keys = [f"{i:016x}" for i in range(12)]
+    qs = {key: {"question": f"Câu {i} a\u0306?", "facts": ["Một."]} for i, key in enumerate(keys)}
+    families = {key: "toy-" + chr(97 + i) for i, key in enumerate(keys)}
+    lock = {}
+    for name, data in zip(r.h.FILES, (qs, families, dict.fromkeys(keys, LABEL))):
+        raw = json.dumps(data, ensure_ascii=False).encode()
+        (root / (name + ".json")).write_bytes(raw)
+        lock[name] = hashlib.sha256(raw).hexdigest()
+    raw = json.dumps(lock).encode()
+    (root / "lock.json").write_bytes(raw)
+    (tmp_path / "pilot.lock").touch()
+    (tmp_path / "other.gguf").write_bytes(b"fake weights")
+    monkeypatch.setattr(r.h, "ROOT", root)
+    monkeypatch.setattr(r.p, "ROOT", tmp_path)
+    monkeypatch.setattr(r.p, "HASHES", {})
+    monkeypatch.setattr(r.p, "MODELS", {"alternative": ("other.gguf", PIN)})
+    monkeypatch.setattr(r.sys, "platform", "darwin")
+    monkeypatch.setattr(r.sys, "version_info", (3, 12, 13))
+    monkeypatch.setattr(r, "window", lambda g: {})
+    return root, hashlib.sha256(raw).digest(), qs
+
+
+def call(digest, pin=PIN):
+    return r.locked_run(0, digest, model="alternative", model_sha256=pin)
+
+
+def fake_tools(monkeypatch, trace_ids):
+    calls = []
+
+    def run(model, tool, text, flags, base, stats, context, **opts):
+        assert model.name == "other.gguf" and opts["enforce"] and context == 2048
+        assert opts["fd_source"] == (tool == "llama-completion")
+        assert ('(literal "/dev/fd/0")' in opts["private_profile"]) == opts["fd_source"]
+        calls.append((tool, opts["public_trace"], text == t.TEXT))
+        if opts["public_trace"]:
+            assert text == t.TEXT and flags[:2] == ("-n", "0")
+            return trace_ids
+        if tool == "llama-tokenize":
+            return "[3,1,2]"
+        assert text != t.TEXT and flags == r.FLAGS and "--verbose-prompt" not in flags
+        return json.dumps(LABEL)
+
+    monkeypatch.setattr(r, "profile", lambda *args: "(deny default)")
+    monkeypatch.setattr(r.p, "run", run)
+    return calls
+
+
+def test_process_boundary_and_missing_labels(toy, monkeypatch):
+    root, lock, qs = toy
+    labels = root / "labels.json"
+    labels.unlink()  # stricter than chmod: unreadable even as root
+    names = []
+    original_read = r.h.read
+    pid = os.getpid()
+
+    def generation_read(path, name):
+        names.append(name)
+        assert os.getpid() == pid and name in ("questions", "lock")
+        return original_read(path, name)
+
+    monkeypatch.setattr(r.h, "read", generation_read)
+    calls = fake_tools(monkeypatch, [3, 1, 2])
+    with pytest.raises(ValueError):  # distinct scorer, only after final seal
+        call(lock)
+    assert names == ["lock", "questions"]
+    assert calls.count(("llama-completion", False, False)) == 12
+    dest = root / "attempt-v1"
+    assert len(json.loads((dest / "batch").read_bytes())) == len(qs)
+    assert (dest / "scoring").read_bytes() == (dest / "seal").read_bytes()
+    with pytest.raises(FileExistsError):
+        call(lock)
+
+
+@pytest.mark.parametrize("failure", ["token", "lock", "model", "weights", "partial"])
+def test_fail_before_prediction(toy, monkeypatch, failure):
+    root, lock, _ = toy
+    calls = fake_tools(monkeypatch, [3, 2, 1] if failure == "token" else [3, 1, 2])
+    if failure == "weights":
+        (root.parent / "other.gguf").write_bytes(b"wrong")
+    if failure == "partial":
+        (root / "attempt-v1").mkdir()
+    with pytest.raises((ValueError, FileExistsError)):
+        call(bytes(32) if failure == "lock" else lock, "0"*64 if failure == "model" else PIN)
+    assert not any(not public for _, _, public in calls)
+    assert not (root / "attempt-v1" / "seal").exists()
+    with pytest.raises(FileExistsError):
+        call(lock)
+
+
+@pytest.mark.parametrize("fault", ["missing", "batch", "seal", "both", "lock", "ok", "empty"])
+def test_scoring_opens_labels_only_after_seal(toy, monkeypatch, fault):
+    root, lock, qs = toy
+    dest = root / "attempt-v1"
+    dest.mkdir()
+    outputs = iter([""] * 12 if fault == "empty" else [json.dumps(LABEL), "broken"] + [""] * 10)
+    digest = r.seal_outputs(dest, qs, lambda q: next(outputs))
+    if fault == "missing":
+        (dest / "seal").unlink()
+    if fault in ("batch", "both"):
+        (dest / "batch").write_bytes(b"{}")
+    if fault in ("seal", "both"):
+        (dest / "seal").write_bytes(hashlib.sha256(b"{}").digest())
+    reads = []
+    original = r.h.read
+
+    def observed(path, name):
+        if name == "labels":
+            assert (dest / "scoring").read_bytes() == digest
+        reads.append(name)
+        return original(path, name)
+
+    monkeypatch.setattr(r.h, "read", observed)
+    if fault in ("ok", "empty"):
+        result = r._score(root, dest, lock, digest)
+        assert result["total"] == 12
+        if fault == "ok":
+            assert result["coverage"] == 2 and result["passed"] == 1 and "labels" in reads
+        else:
+            assert result["coverage"] == 0 and result["score"] is None and "labels" not in reads
+        with pytest.raises(FileExistsError):
+            r._score(root, dest, lock, digest)
+    else:
+        with pytest.raises((OSError, ValueError)):
+            r._score(root, dest, bytes(32) if fault == "lock" else lock, digest)
+        assert "labels" not in reads
+
+
+@pytest.mark.parametrize("trace", [b"unknown", b"number of tokens in prompt = 2\n1 -> 'x'",
+                                   b"number of tokens in prompt = 1\n"*2])
+def test_no_partial_token_evidence(trace):
+    with pytest.raises((ValueError, RuntimeError)):
+        t.completion_ids(trace)
+
+
+@pytest.mark.parametrize("mode", ["ok", "short", "fail"])
+def test_sample_bytes_in_real_pipe_only(tmp_path, monkeypatch, capsys, mode):
+    """Actual fresh child + fd; replace Mac process measurements and sandbox wrapper, not I/O."""
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+
+    frame = r.blind.frame({"question": "PrivateMARK a\u0306?", "facts": ["  Hai  phần."]})
+    digest = hashlib.sha256(frame.encode()).hexdigest()
+    real_spawn = subprocess.Popen
+    seen = []
+    child_code = """
+import os, sys, hashlib
+data = open('/dev/fd/0', 'rb').read()
+print(hashlib.sha256(data).hexdigest())
+sys.stderr.buffer.write(('Read %d bytes from binary file /dev/fd/0\\n' %
+                         (len(data) - int(sys.argv[1] == 'short'))).encode())
+sys.stderr.buffer.write(data)
+sys.exit(1 if sys.argv[1] == 'fail' else 0)
+"""
+
+    def spawn(cmd, **opts):
+        assert ["--binary-file", "/dev/fd/0"] == cmd[cmd.index("--binary-file"):][:2]
+        assert "--stdin" not in cmd and frame not in repr(cmd) and "PrivateMARK" not in repr(opts)
+        assert opts["env"] == r.p.ENV and os.fstat(opts["stdin"].fileno()).st_size == 0
+        proc = real_spawn([sys.executable, "-B", "-c", child_code, mode], **opts)
+        seen.append((proc, opts["stdin"]))
+        return proc
+
+    monkeypatch.setattr(r.p, "ROOT", tmp_path)
+    monkeypatch.setattr(r.p, "sample", lambda: dict(load=1, pressure=1, available=9000, swap=0))
+    monkeypatch.setattr(r.p, "task_info", lambda _: SimpleNamespace(
+        resident=0, total_user=0, total_system=0, threads=1, running=1))
+    monkeypatch.setattr(r.p.subprocess, "Popen", spawn)
+    stats = {}
+    params = ("fake", "llama-completion", frame, r.FLAGS, r.p.sample(), stats)
+    opts = dict(private_profile="synthetic", enforce=r.RunGuard(0), fd_source=True)
+    if mode == "ok":
+        assert r.p.run(*params, **opts) == digest
+    else:
+        with pytest.raises(RuntimeError, match="^private (pipe receipt missing|worker failed)$"):
+            r.p.run(*params, **opts)
+    proc, pipe = seen[0]
+    assert pipe.closed and proc.stdout.closed and proc.stderr.closed and proc.returncode is not None
+    assert "PrivateMARK" not in repr(stats) and capsys.readouterr() == ("", "")
+    assert list(tmp_path.iterdir()) == []

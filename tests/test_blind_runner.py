@@ -62,20 +62,21 @@ def test_phases(monkeypatch, tokens):
 
 def test_seal(tmp_path):
     dest = tmp_path / "attempt"
+    dest.mkdir()
     outputs = iter([json.dumps(LABEL), '{"value":1,}', ""])
 
-    def labels():
-        assert (dest / "seal").read_bytes() == (dest / "scoring").read_bytes()
-        return dict.fromkeys("abc", LABEL)
-
-    result = r.batch(dest, dict.fromkeys("abc", PROMPT), lambda _: next(outputs), labels)
-    assert result["coverage"] == 2 and result["passed"] == 1 and result["total"] == 3
+    digest = r.seal_outputs(dest, dict.fromkeys("abc", PROMPT), lambda _: next(outputs))
+    assert digest == (dest / "seal").read_bytes()
+    assert r.hashlib.sha256((dest / "batch").read_bytes()).digest() == digest
+    assert json.loads((dest / "batch").read_bytes()) == {
+        "a": json.dumps(LABEL), "b": '{"value":1,}', "c": ""}
     with pytest.raises(FileExistsError):
-        r.batch(dest, {}, None, None)
+        r.seal_outputs(dest, {"a": PROMPT}, lambda _: "second")
 
 
 def test_stop(tmp_path):
     dest = tmp_path / "attempt"
+    dest.mkdir()
     seen = []
 
     def predict(value):
@@ -85,10 +86,9 @@ def test_stop(tmp_path):
         return "first"
 
     with pytest.raises(RuntimeError):
-        r.batch(dest, dict(a=1, b=2, c=3), predict, None)
+        r.seal_outputs(dest, dict(a=1, b=2, c=3), predict)
     assert seen == [1, 2] and not (dest / "seal").exists()
     assert (dest / "1").read_text() == "first"
-    assert r.batch(tmp_path / "empty", {"a": 1}, lambda _: "", None)["score"] is None
 
 
 def test_private_spawn(monkeypatch):
@@ -171,7 +171,10 @@ def test_locked_fixture(tmp_path, monkeypatch):
 
     monkeypatch.setattr(r.p, "sample", sample)
     monkeypatch.setattr(r, "infer", predict)
-    result = r.locked_run(2, hashlib.sha256(manifest).digest())
+    from evaluations import transport_tokens
+    monkeypatch.setattr(transport_tokens, "compare", lambda *args: 1)
+    result = r.locked_run(2, hashlib.sha256(manifest).digest(),
+                          model="0.6B", model_sha256=digest)
     assert seen == list(questions.values())
     assert result["coverage"] == result["total"] == 12
     assert samples == [*range(11), *range(10, 21)]
