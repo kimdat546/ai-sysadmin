@@ -13,7 +13,7 @@ from evaluations.mac_guard import RunGuard
 
 FLAGS = ("-n", "96", "-b", "64", "-ub", "64", "--seed", "42", "--temp", "0",
          "--no-warmup", "--no-kv-offload", "--no-op-offload", "--no-context-shift",
-         "--no-conversation", "--no-display-prompt", "--simple-io", "--perf")
+         "--no-conversation", "--no-display-prompt", "--simple-io", "--perf", "--no-repack")
 
 
 def profile(binary, model):

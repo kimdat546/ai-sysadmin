@@ -63,6 +63,40 @@ def fake_tools(monkeypatch, trace_ids):
     return calls
 
 
+@pytest.mark.parametrize("model", ["0.6B", "1.7B"])
+def test_no_repack_completion_argv_for_probe_and_generation(monkeypatch, tmp_path, model):
+    commands = []
+    compile_command = r.p.run
+    sample = dict(load=1, pressure=1, available=9000, swap=0)
+    guard = r.RunGuard(0)
+
+    class Captured(Exception):
+        pass
+
+    def capture(command, **kwargs):
+        commands.append(command)
+        raise Captured
+
+    def simulated_result(*args, **kwargs):
+        # Build the real argv; intercept at spawn, before any binary runs.
+        with pytest.raises(Captured):
+            compile_command(*args, **kwargs)
+        if args[1] == "llama-tokenize":
+            return "[3,1,2]"
+        return [3, 1, 2] if kwargs["public_trace"] else "{}"
+
+    monkeypatch.setattr(r, "profile", lambda *_: "(deny default)")
+    monkeypatch.setattr(r.p, "sample", sample.copy)
+    monkeypatch.setattr(r.p.subprocess, "Popen", capture)
+    monkeypatch.setattr(r.p, "run", simulated_result)
+    weights = tmp_path / r.p.MODELS[model][0]
+    assert t.compare(weights, sample.copy(), guard) == 3
+    assert r.infer({"question": "Một?", "facts": ["Một."]}, sample.copy(), guard, weights) == "{}"
+    assert [cmd[3] for cmd in commands] == [
+        str(r.p.BIN / name) for name in ("llama-tokenize", "llama-completion") * 2]
+    assert [cmd.count("--no-repack") for cmd in commands] == [0, 1, 0, 1]
+
+
 def test_process_boundary_and_missing_labels(toy, monkeypatch):
     root, lock, qs = toy
     labels = root / "labels.json"

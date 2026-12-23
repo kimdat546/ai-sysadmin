@@ -555,10 +555,15 @@ def test_repack_completion(monkeypatch, tmp_path, capsys, enabled, error, benchm
         assert entry.get("benchmark_no_repack" if benchmark else "diagnostic_no_repack", False) is enabled
     assert row.get("stop") == error
     assert ("answer" in row) == (error is None)
-    from evaluations.blind_runner import FLAGS
+    # The public pilot's default still repacks; its contract is not the blind runner's.
+    public_flags = [
+        "-n", "96", "-b", "64", "-ub", "64", "--seed", "42", "--temp", "0",
+        "--no-warmup", "--no-kv-offload", "--no-op-offload", "--no-context-shift",
+        "--no-conversation", "--no-display-prompt", "--simple-io", "--perf",
+    ]
     source = ["--no-escape", "-p", p.frame(p.QUESTIONS[5 if benchmark else 0])]
     assert first == second[:3] + [str(p.BIN / "llama-tokenize")] + second[4:17] + source + ["--ids"]
-    assert second[17:] == source + list(FLAGS) + (["--no-repack"] if enabled else [])
+    assert second[17:] == source + public_flags + (["--no-repack"] if enabled else [])
     assert p.answered_indices(rows) == ({6} if benchmark and not enabled else set())
     assert p.answered_indices(rows, benchmark=True) == ({6} if benchmark and enabled and not error else set())
     if error == "rss":
