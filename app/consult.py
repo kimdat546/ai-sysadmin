@@ -69,15 +69,18 @@ def consult(question: str, now: str, respond: Callable[[str], str] | None = None
 def _reply(args):
     request = capacity_advice.parse_request(args.question)
     incident_query = capacity_advice.asks_incidents(args.question)
-    source = args.fixture or args.snapshot
+    source = args.fixture or args.snapshot or args.machine_evidence
     if not request and not incident_query and not (source or args.evidence or args.finance):
         return asdict(consult(args.question, args.now).final), 0
     if not request and not incident_query:
         reason = "unsupported_question"
         hint = "Hỏi “Máy nào đang có sự cố?” hoặc nêu RAM và thời lượng như “4 GB trong 30 phút”."
+    elif args.machine_evidence and (incident_query or args.evidence or args.finance):
+        reason = "unsupported_evidence_combination"
+        hint = "Tệp M6 chỉ dùng để tư vấn lịch sử, không ghép quyền, hóa đơn hay chẩn đoán sự cố hiện tại."
     elif not source:
         reason = "missing_source"
-        hint = "Cần mẫu máy từ --fixture hoặc --snapshot."
+        hint = "Cần mẫu máy từ --fixture, --snapshot hoặc --machine-evidence."
     else:
         try:
             if incident_query:
@@ -95,10 +98,14 @@ def _reply(args):
             reason, hint = "unavailable", "Không đọc được tệp chứng cứ."
         except (ValueError, OverflowError):
             reason, hint = "invalid_request", "Kiểm tra giờ UTC và giới hạn tài nguyên."
+            if args.machine_evidence:
+                reason = "invalid_machine_evidence_or_request"
+                hint = "Kiểm tra định dạng machine_evidence v1, đơn vị, ba mã máy, giờ UTC và yêu cầu."
         else:
             return capacity_advice.answer(result), 0
     return dict(kind="abstain", text=f"Thiếu căn cứ. {hint} Không chạy tác vụ.",
-                reason=reason, executed=False, model_called=False, fallback=False), 2
+                reason=reason, executed=False, model_called=False, fallback=False,
+                **({"reserved": False, "execution_authorized": False} if args.machine_evidence else {})), 2
 
 
 def main(argv=None):

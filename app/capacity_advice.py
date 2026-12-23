@@ -30,7 +30,7 @@ _TEMPLATES = (
     rf"(?:nen |co the )?chay {_NEED}{{spec}} {_WHERE}",
     rf"{_NEED}{{spec}}",
 )
-_COST_QUESTION = r"(?:(?:,| va) (?:chi phi bao nhieu|co (?:ton|mat) phi khong|quota con bao nhieu))?"
+_COST_QUESTION = r"(?:(?:,| va) (?:chi phi bao nhieu|co (?:(?:ton|mat) phi|phat sinh chi phi) khong|quota con bao nhieu))?"
 _PATTERNS = tuple(re.compile(template.format(spec=spec) + _COST_QUESTION)
                   for template in _TEMPLATES
                   for spec in (_RAM + _JOIN + _TIME, _TIME + _JOIN + _RAM))
@@ -142,6 +142,8 @@ def _describe(c, selected):
 
 def answer(result):
     """Project only checked fields. Never render raw cost notes or ledger payloads."""
+    if result["source"] == "offline_unattested_m6_aggregate":
+        return _historical_answer(result)
     selected = result["selected"]
     job = result["job"]
     candidates = [_candidate(row) for row in result["candidates"]]
@@ -166,3 +168,33 @@ def answer(result):
                     key: result[key] for key in ("decision", "selected", "ranking", "source", "clock", "as_of",
                                                  "mode", "executed", "execution_enabled", "billing_verified", "job")
                 })
+
+
+def _historical_answer(result):
+    from app.machine_evidence import REASONS
+
+    job = result["job"]
+    lines = [f"Chưa chọn máy cho tác vụ {job['ram_value']} {job['ram_unit']} ({job['ram_bytes']} byte)"
+             f" trong {job['minutes']} phút. Chi phí phát sinh chưa rõ.",
+             f"RAM yêu cầu kể cả dự phòng: {job['required_mib_with_headroom']} MiB."]
+    rows = []
+    for row in result["candidates"]:
+        w = row["window_24h"]
+        reasons = w["reasons"]
+        note = "; ".join(REASONS[key] for key in reasons)
+        if not reasons:
+            if not w["ram_meets_request"]:
+                note = "thấp hơn mức RAM yêu cầu"
+            elif not w["ram_meets_request_with_headroom"]:
+                note = "đạt yêu cầu gốc nhưng chưa đủ khi tính dự phòng"
+            else:
+                note = "đạt mức RAM kể cả dự phòng trong lịch sử"
+        lines.append(f"{row['id']}: RAM khả dụng thấp nhất 24 giờ {_quantity(w['ram_available_min_bytes'], 'byte')}; "
+                     f"CPU đã dùng trung bình {_quantity(w['cpu_used_avg_pct'], '%')}; {note}.")
+        rows.append(dict(id=row["id"], eligible=row["eligible"], reasons=row["reasons"], window_24h=w))
+    lines.append("Đây là lịch sử ngoại tuyến chưa xác thực, không phải RAM có thể cấp phát. "
+                 "Thiếu bằng chứng cấp phát cho toàn thời lượng và chi phí. Không giữ chỗ, không cấp quyền chạy.")
+    return dict(kind="rules", text="\n".join(lines), candidates=rows, model_called=False, fallback=False,
+                **{key: result[key] for key in ("decision", "selected", "ranking", "source", "clock", "as_of",
+                                                 "mode", "executed", "execution_enabled", "billing_verified", "job",
+                                                 "cost", "evaluated_at_utc_s", "reserved", "execution_authorized")})

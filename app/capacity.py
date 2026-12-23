@@ -211,6 +211,7 @@ def add_sources(parser, *, offline_only=False):
     inputs = parser.add_mutually_exclusive_group(required=not offline_only)
     if offline_only:
         parser.set_defaults(live_ardia=None)
+        inputs.add_argument("--machine-evidence", type=Path, help="Bản xuất lịch sử M6 v1, chỉ đọc")
     else:
         inputs.add_argument("--live-ardia", metavar="TAB", help="Tab Dashboard đã đăng nhập, chỉ GET Machines")
     inputs.add_argument("--fixture", type=Path, help="Mảng mẫu Dashboard giả lập")
@@ -228,7 +229,11 @@ def assess(args, details, minutes):
                       minutes=minutes, max_age_seconds=int(TELEMETRY_TTL.total_seconds()))
     if not 1 <= args.cpu <= 1024 or not 1 <= args.disk_mib < 2**31:
         raise ValueError("invalid resource requirements")
-    result = plan(args, job)
+    if getattr(args, "machine_evidence", None):
+        from app import machine_evidence
+        result = machine_evidence.plan(args, job, details["ram_bytes"])
+    else:
+        result = plan(args, job)
     result["job"].update(details)
     return result
 
