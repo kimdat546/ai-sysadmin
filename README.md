@@ -117,3 +117,13 @@ Xem [hợp đồng, giới hạn và bằng chứng](docs/sessions/2026-12-20-ca
 3. Dùng `pending` trên kết nối chỉ đọc để xem các khoản giữ ở mọi kỳ. Hết giờ hoặc ngắt tiến trình vẫn giữ cả tiền và lượt. Khi có bằng chứng giả lập khớp lần gọi, dùng `reconcile` cho `unknown`. Với `reserved` sau gián đoạn, dùng `recover` trên DB tệp khi tất cả worker đã dừng. Giữ nguyên tệp khóa phụ của gateway. [Khi cha mất](docs/OPERATIONS.md#khi-cha-mất-trong-lúc-gọi-adapter), worker fixture cần giữ khóa chia sẻ đến lúc thoát. [Kiểm thử Linux ARM64](docs/sessions/2026-12-21-linux-319.md) đã xác minh chặn phục hồi sớm và giữ quota cả ở giá 0 trên fixture. Xem [quy trình đối soát và giới hạn](docs/sessions/2026-12-20-gateway-recovery.md).
 
 Nếu đang dùng [bản sao có thể thiếu giao dịch](docs/OPERATIONS.md#gateway-khi-bản-sao-có-thể-thiếu-giao-dịch), chỉ đọc để đối chiếu. Danh sách `pending` trống không đủ căn cứ để gọi lại hay sử dụng số dư.
+
+### Tư vấn từ lịch sử M6 của Infrastructure (chỉ đọc, ngoại tuyến)
+
+Từ gốc repo, với các phụ thuộc Python đã cài, phát lại [mẫu tổng hợp v1](https://github.com/kimdat546/infrastructure/blob/427a2d4be4c89824c56fee50f161d2bb33a93529/fixtures/placement/machine-evidence-v1.example.json):
+
+    python -m app.consult "Tác vụ 4 GB RAM trong 30 phút nên chạy ở đâu, có phát sinh chi phí không?" --machine-evidence fixtures/machine-evidence-v1.example.json --now 2027-01-15T08:00:00Z --text
+
+Đổi `4 GB` thành `4 GiB` để đối chiếu: 4.000.000.000 so với 4.294.967.296 byte. Cả ba máy trong **mẫu giả** có RAM khả dụng thấp nhất trong 24 giờ là 4 GiB; đủ mức yêu cầu gốc nhưng dưới cả hai mức tính cả dự phòng của advisor (4578 / 4916 MiB). CPU 15% là trung bình **đã dùng**, không phải CPU rảnh. Không chọn máy: kể cả lịch sử đẹp hơn cũng không chứng minh RAM có thể cấp phát trong 30 phút hay chi phí bằng 0.
+
+Bỏ `--text` để xem JSON và lý do theo máy. `--now` là giờ đối chiếu độc lập; so mốc xuất, cutoff và mốc cuối từng máy với biên M6 300 giây, không dựa riêng vào nhãn “covered” trong tệp. Cửa sổ provisional, thiếu ô hoặc thiếu CPU/RAM không đủ để so mức RAM; null vẫn là chưa biết. Giờ phát lại trên chỉ để tái lập ví dụ, không làm mới dữ liệu. Chỉ nhận bản xuất CLI `infra.placement.machine_evidence` v1; sai kiểu/đơn vị, nguồn lẫn với hóa đơn/quyền, đầu ra refused hoặc khóa trùng đều bị từ chối. Không truy vấn số đo tức thời, quota, MCP hay dịch vụ. Đây không phải quyền chạy hoặc đặt chỗ.
