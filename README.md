@@ -144,6 +144,20 @@ Với việc **>60 phút** (ví dụ thay `30 phút` bằng `3 giờ`), còn ph�
 
 Trong JSON tư vấn, `local_machine_rental` nêu phạm vi máy, kết luận về tiền thuê và nguồn xác nhận cục bộ; trường này là `null` khi không có ứng viên. Đây không phải báo giá từ MCP: dữ liệu đầu vào không đổi, `cost.status` và `quota.status` vẫn là `unknown`, `cost.incremental_usd` vẫn là `null`.
 
+### Tư vấn theo thứ tự Workers Free / Docker Sandbox cloud → GitHub Actions → VPS → ThinkPad/Mac
+
+Lệnh mới chỉ đọc tệp, không dùng MCP, tài khoản, `sbx` hay mạng. Xem [bảng giới hạn và nguồn](docs/placement-limits.md). Ví dụ job build/test của repo public, 4 GB trong 30 phút:
+
+```sh
+python -m app.placement_priority --kind repo-job --repo public --sensitive no --internal-network no --ram-mb 4000 --minutes 30 --file fixtures/machine-capacity-v1.example.json --replay-at 1800000000 --text
+```
+
+- Khai báo `--kind http|cron|repo-job|generic`, `--repo public|private|none`, dữ liệu riêng/secret (`--sensitive yes|no`) và cần mạng riêng (`--internal-network yes|no`). `repo-job` là việc thuộc vòng đời của phần mềm trong chính repo, chạy được trên Linux chuẩn, không phải việc chung có lưu script trên GitHub. `http` là lần gọi giữ kết nối, không phải tác vụ nền.
+- Với HTTP/cron, thêm `--worker-cpu-ms` (ngân sách CPU cho một lần gọi, làm tròn lên đến ms) và `--requests-per-day` (nhu cầu tối đa/ngày). Ví dụ `--kind http --repo none --ram-mb 64 --minutes 1 --worker-cpu-ms 5 --requests-per-day 100` cùng các cờ dữ liệu/mạng như trên.
+- Cùng hạng đầu với Workers là Docker Sandbox **cloud**. Với việc khác hoặc vượt trần Workers, ước tính credit từ cỡ máy nhỏ nhất đủ RAM sau dự phòng và thời lượng. Ví dụ 4 GB/30 phút cần Medium 8 GiB, khoảng 0,14 USD credit. Nếu biết số credit compute còn dùng được, khai báo `--docker-credit-usd 0.14`; khai báo `0` để bỏ qua. Không khai báo thì chỉ đề xuất có điều kiện, không giả định tiền khuyến mại còn nguyên hay phí chắc chắn bằng không. Không khởi chạy sandbox.
+- Không đo số dư quota. Nếu đã biết là hết, thêm `--workers-quota-exhausted` hoặc `--private-compute-exhausted`. Nếu chưa rõ, kết quả ghi **có điều kiện** và nêu nơi kế tiếp đủ bằng chứng nếu có. Repo private không đồng nghĩa với việc được phép gửi dữ liệu riêng tới cloud.
+- `--ram-mb` dùng MB thập phân; 4 GB = 4000 MB. Thiếu tệp thì ba máy là chưa rõ, tệp sai bị từ chối. Bỏ `--replay-at` để dùng thời gian hệ thống. Bỏ `--text` để xem JSON. Luôn chỉ là tư vấn; máy có số đo mới không đồng nghĩa với giữ chỗ hoặc bảo đảm dung lượng. Trên 60 phút dùng lệnh tư vấn ba máy cũ.
+
 ### Client MCP chỉ đọc số liệu máy (macOS)
 
 Đã gọi thật thành công từ Mac ngày 23/12/2026 bằng service token chỉ đọc. Chỉ dùng URL HTTPS `/mcp` chính xác đã kiểm tra với chủ, không lấy URL từ đầu ra AI. Lệnh sau cần macOS login Keychain đã cấu hình, service `ai-sysadmin.infra-mcp`, hai mục generic password có account `cf-access-client-id` và `cf-access-client-secret`. Không đặt hai giá trị này trong shell, argv, biến môi trường hay tệp.

@@ -116,13 +116,28 @@ def _local_machine_rental(ranking):
             "excludes": ["electricity", "paid_services_called_by_task"]}
 
 
+class ByteDemand(Strict):
+    """Exact bytes for offline callers whose jobs may need less than one GB."""
+    ram_bytes: Annotated[int, Field(gt=0, le=SAFE)]
+    minutes: Annotated[int, Field(gt=0, le=10080)]
+
+
+def capacity_job(ram_bytes, minutes):
+    """Round to whole MiB once and apply the shared advisor reserve."""
+    return advisor.Job(ram_mib=-(-ram_bytes // advisor.BYTES_PER_MIB), minutes=minutes)
+
+
 def advise(report, question, *, now):
-    request = parse_request(question, allow_hours=True)
-    if not request:
-        raise ValueError("invalid RAM/duration question")
-    detail, minutes = request
+    if isinstance(question, ByteDemand):
+        detail = {"ram_bytes": question.ram_bytes, "ram_unit": "GB"}
+        minutes = question.minutes
+    else:
+        request = parse_request(question, allow_hours=True)
+        if not request:
+            raise ValueError("invalid RAM/duration question")
+        detail, minutes = request
     mib = advisor.BYTES_PER_MIB
-    job = advisor.Job(ram_mib=-(-detail["ram_bytes"] // mib), minutes=minutes)
+    job = capacity_job(detail["ram_bytes"], minutes)
     required = job.required_mib * mib
     rows = []
     for m in report.machines:
