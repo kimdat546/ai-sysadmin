@@ -59,3 +59,5 @@ Thứ tự là Qwen3-VL-2B, Granite, rồi câu 6 của 1.7B. Câu hỏi, rubric
 ## Bổ sung lúc 11:42, giới hạn chờ của cả phiên
 
 Qwen3-VL-2B câu 1 đã có đầu ra ở lượt thứ hai. Câu 2 chưa chạy vì tải máy lên 18 do tác vụ khác và hết 900 giây chờ. Theo yêu cầu của chủ, máy bận thì làm phần offline rồi kiểm tra lại, nên được gọi lại runner cho các câu còn thiếu đến 15:30 ICT hôm nay. Không câu nào quá hai lượt đã khởi động worker, riêng câu 6 của 1.7B thêm hai lượt như trên. Lượt dừng trước khi có worker vì chưa qua phục hồi không tính vào hai lượt nhưng vẫn ghi log. Sau 15:30 câu nào thiếu thì ghi chưa đo được.
+
+Lúc 11:50, Granite câu 1 đã có đầu ra với KV cache Q8. Câu 2 dừng vì missing task info ở tokenizer, tức tiến trình thoát giữa lúc đọc RSS, chưa tới bước sinh. Xếp lý do này cùng nhóm hạ tầng với tải và trễ giám sát, có tính vào hai lượt. Vượt RSS, quá 30 giây, swap hoặc áp lực bộ nhớ vẫn dừng hẳn model.
