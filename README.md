@@ -146,7 +146,7 @@ Trong JSON tư vấn, `local_machine_rental` nêu phạm vi máy, kết luận v
 
 ### Tư vấn theo thứ tự Workers Free / Docker Sandbox cloud → GitHub Actions → VPS → ThinkPad/Mac
 
-Lệnh mới chỉ đọc tệp, không dùng MCP, tài khoản, `sbx` hay mạng. Xem [bảng giới hạn và nguồn](docs/placement-limits.md). Ví dụ job build/test của repo public, 4 GB trong 30 phút:
+Mặc định lệnh chỉ tư vấn ngoại tuyến; chỉ đọc MCP nếu cho phép rõ ràng. Không gọi `sbx` hoặc chạy tác vụ. Xem [bảng giới hạn và nguồn](docs/placement-limits.md). Ví dụ job build/test của repo public, 4 GB trong 30 phút:
 
 ```sh
 python -m app.placement_priority --kind repo-job --repo public --sensitive no --internal-network no --ram-mb 4000 --minutes 30 --file fixtures/machine-capacity-v1.example.json --replay-at 1800000000 --text
@@ -157,6 +157,18 @@ python -m app.placement_priority --kind repo-job --repo public --sensitive no --
 - Cùng hạng đầu với Workers là Docker Sandbox **cloud**. Với việc khác hoặc vượt trần Workers, ước tính credit từ cỡ máy nhỏ nhất đủ RAM sau dự phòng và thời lượng. Ví dụ 4 GB/30 phút cần Medium 8 GiB, khoảng 0,14 USD credit. Nếu biết số credit compute còn dùng được, khai báo `--docker-credit-usd 0.14`; khai báo `0` để bỏ qua. Không khai báo thì chỉ đề xuất có điều kiện, không giả định tiền khuyến mại còn nguyên hay phí chắc chắn bằng không. Không khởi chạy sandbox. Nếu hết credit giữa chừng, sandbox vẫn chạy và có thể bị tính phí; phải dừng khi xong.
 - Không đo số dư quota. Nếu đã biết là hết, thêm `--workers-quota-exhausted` hoặc `--private-compute-exhausted`. Nếu chưa rõ, kết quả ghi **có điều kiện** và nêu nơi kế tiếp đủ bằng chứng nếu có. Giới hạn RAM Actions (16 GB public, 8 GB private, hệ thập phân) tính cả phần RAM dự phòng. Repo private không đồng nghĩa với việc được phép gửi dữ liệu riêng tới cloud.
 - `--ram-mb` dùng MB thập phân; 4 GB = 4000 MB. Thiếu tệp thì ba máy là chưa rõ, tệp sai bị từ chối. Bỏ `--replay-at` để dùng thời gian hệ thống. Bỏ `--text` để xem JSON. Luôn chỉ là tư vấn; máy có số đo mới không đồng nghĩa với giữ chỗ hoặc bảo đảm dung lượng. Trên 60 phút dùng lệnh tư vấn ba máy cũ.
+
+**Hỏi bằng tiếng Việt hoặc đọc số đo qua MCP.** Câu hỏi chỉ cung cấp RAM và thời lượng; vẫn phải khai báo loại việc, repo, dữ liệu riêng và mạng nội bộ. Không dùng cùng câu hỏi với `--ram-mb` hoặc `--minutes`. 4 GB = 4.000.000.000 byte; 4 GiB = 4.294.967.296 byte, không làm tròn về MB.
+
+```sh
+# Mẫu giả ngoại tuyến
+python -m app.placement_priority '4 GiB RAM trong 30 phút nên chạy ở đâu?' --kind generic --repo none --sensitive no --internal-network no --file fixtures/machine-capacity-v1.example.json --replay-at 1800000000 --text
+
+# Opt-in trên Mac, với URL chính chủ đã kiểm tra; đường mới chỉ kiểm bằng MCP giả
+python -m app.placement_priority '4 GB RAM trong 30 phút nên chạy ở đâu?' --kind repo-job --repo public --sensitive no --internal-network no --mcp-url "$OWNER_VERIFIED_MCP_URL" --allow-network --text
+```
+
+`--mcp-url` không đi cùng `--file` hay `--replay-at`. Không khai báo `--allow-network` thì không đọc Keychain, cache hay mạng. Khi thiếu thông tin việc hoặc quá 60 phút, không gọi MCP; việc HTTP/cron gửi lên cloud cần khai báo thêm CPU và số request trước khi đọc MCP. Khi hợp lệ, gọi đúng một lần bộ đọc hiện có, kể cả khi nhận lỗi 429; số đo trong cache được tính lại tuổi theo đồng hồ hiện tại. Không tự gửi lại. Nếu không lấy được số đo, vẫn có tư vấn cloud, còn ba máy là **chưa rõ**. Mã thoát **3** và trường JSON `machine_evidence_error` cho biết đọc không thành công; lỗi tham số hoặc tệp trả **2**. Mã **0** gồm tư vấn hoàn chỉnh hoặc câu hỏi bổ sung/ngoài giới hạn chưa cần đọc. `source` cho biết đường đọc (`offline_file`, `mcp_or_private_cache` hoặc `none` nếu không đọc). `execution_authorized` luôn là `false`.
 
 ### Client MCP chỉ đọc số liệu máy (macOS)
 
