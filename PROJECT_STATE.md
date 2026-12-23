@@ -6,9 +6,9 @@ PR #3, #5 và #4 đã merge vào `feat/e480-pilot` tại afe0a80 theo quyết đ
 - **SYS-023:** `app.machine_capacity` đã gọi MCP thật hai lần, cả hai trả lời được câu 4 GB trong 30 phút. Tại hai thời điểm đó chưa có máy phù hợp. Chi phí và quota vẫn `unknown`. Số liệu máy thật không ghi vào repo.
 - **Quy tắc theo thời lượng (PR #6):** việc từ 60 phút trở xuống xét RAM và đĩa hiện tại, áp lực 24 giờ chỉ là cảnh báo. Việc dài hơn vẫn loại khi áp lực cao hoặc chưa rõ. Đọc thật ngày 23/12 đã có một ứng viên tạm thời cho câu 4 GB trong 30 phút và không có ứng viên cho 3 giờ. Cả bộ trên Mac đạt 1.215 test, 30 bỏ qua, 0 lỗi.
 - **Tiền thuê máy (PR #7):** chủ xác nhận Mac, ThinkPad là máy có sẵn và VPS trả theo năm. Khi có ứng viên trong ba máy, câu trả lời nói rõ không phát sinh tiền thuê máy thêm. `cost` và `quota` từ MCP vẫn `unknown`. Cả bộ trên Mac đạt 1.223 test, 30 bỏ qua, 0 lỗi, đã đọc thật một lần.
-- **Thứ tự nơi chạy chủ chọn ngày 23/12:** gói free của Cloudflare, GitHub Actions, VPS, cuối cùng ThinkPad và Mac. Bỏ qua nơi không đủ năng lực và nêu lý do. Chưa có trong mã, chưa cấp quyền chạy.
+- **Bộ chọn nơi chạy (PR #8):** `app.placement_priority` xét theo thứ tự chủ chọn ngày 23/12: gói free của Cloudflare và Docker Sandbox cloud cùng hạng, GitHub Actions, VPS, cuối cùng ThinkPad và Mac. [Giới hạn và nguồn](docs/placement-limits.md). Hạn mức và credit còn lại chưa đọc được nên để `unknown`. Chỉ đọc tệp, chưa nối số liệu máy thật, không cấp quyền chạy. Cả bộ trên Mac đạt 1.265 test, 30 bỏ qua, 0 lỗi.
 - **Runner chấm kín:** [probe công khai](evaluations/blind-transport.md) khớp token với Qwen3-0.6B và 1.7B trong Seatbelt, không đổi trần RSS. Chưa chạy lượt kín. Tạm hoãn vì chưa model nào đủ tốt.
-- **Chưa đạt V1.0:** còn hạn mức free của Cloudflare và GitHub Actions, ngưỡng và quyền theo nơi chạy, thực thi tác vụ thật, phục hồi trên máy khác và rà bảo mật.
+- **Chưa đạt V1.0:** còn hạn mức thật của Cloudflare, Docker Sandbox và GitHub Actions, ngưỡng và quyền theo nơi chạy, thực thi tác vụ thật, phục hồi trên máy khác và rà bảo mật.
 
 ## 23/12/2026 ICT · SYS-013/014 so sánh model local
 
