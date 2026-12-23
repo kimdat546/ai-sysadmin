@@ -88,20 +88,90 @@ def test_process_boundary_and_missing_labels(toy, monkeypatch):
         call(lock)
 
 
-@pytest.mark.parametrize("failure", ["token", "lock", "model", "weights", "partial"])
-def test_fail_before_prediction(toy, monkeypatch, failure):
+@pytest.mark.parametrize("failure", [
+    "token", "truncated", "guard1", "guard2", "lock", "preflight", "model", "weights", "binary",
+])
+def test_gate_does_not_spend_attempt(toy, monkeypatch, failure):
     root, lock, _ = toy
     calls = fake_tools(monkeypatch, [3, 2, 1] if failure == "token" else [3, 1, 2])
+    if failure == "truncated":
+        original = r.p.run
+
+        def truncated(*args, **kwargs):
+            result = original(*args, **kwargs)
+            if kwargs["public_trace"]:
+                return t.completion_ids(b"number of tokens in prompt = 2\n1 -> 'x'")
+            return result
+
+        monkeypatch.setattr(r.p, "run", truncated)
+    if failure.startswith("guard"):
+        steps = []
+
+        def guard_window(guard):
+            steps.append(True)
+            if failure == f"guard{len(steps)}":
+                raise RuntimeError("synthetic guard")
+            return {}
+
+        monkeypatch.setattr(r, "window", guard_window)
+    if failure == "preflight":
+        (root / "families.json").write_bytes(b"{}")
     if failure == "weights":
         (root.parent / "other.gguf").write_bytes(b"wrong")
-    if failure == "partial":
-        (root / "attempt-v1").mkdir()
-    with pytest.raises((ValueError, FileExistsError)):
+    if failure == "binary":
+        exe = root.parent / "llama-completion"
+        exe.write_bytes(b"wrong binary")
+        monkeypatch.setattr(r.p, "HASHES", {exe: "0" * 64})
+    with pytest.raises((ValueError, RuntimeError)):
         call(bytes(32) if failure == "lock" else lock, "0"*64 if failure == "model" else PIN)
     assert not any(not public for _, _, public in calls)
-    assert not (root / "attempt-v1" / "seal").exists()
+    assert not (root / "attempt-v1").exists()
+
+
+def test_existing_attempt_short_circuits(toy, monkeypatch):
+    root, lock, _ = toy
+    (root / "attempt-v1").mkdir()
+    monkeypatch.setattr(r, "isolated", lambda *a: pytest.fail("preflight after reservation"))
     with pytest.raises(FileExistsError):
         call(lock)
+
+
+@pytest.mark.parametrize("failed_tool", ["llama-tokenize", "llama-completion"])
+def test_first_private_worker_spends_attempt(toy, monkeypatch, failed_tool):
+    root, lock, _ = toy
+    directory = root / "attempt-v1"
+    synced = []
+    sync = r.sync_dir
+
+    def sync_record(path):
+        sync(path)
+        synced.append(path)
+
+    monkeypatch.setattr(r, "sync_dir", sync_record)
+    calls = fake_tools(monkeypatch, [3, 1, 2])
+    ordinary = r.p.run
+
+    def interrupted(model, tool, text, *args, **opts):
+        out = ordinary(model, tool, text, *args, **opts)
+        if text == t.TEXT:
+            assert not directory.exists() and not synced
+        else:
+            assert directory.is_dir() and root in synced
+            if tool == failed_tool:
+                raise RuntimeError("synthetic worker stop")
+        return out
+
+    monkeypatch.setattr(r.p, "run", interrupted)
+    with pytest.raises(RuntimeError, match="synthetic worker stop"):
+        call(lock)
+    private = [tool for tool, _, public in calls if not public]
+    assert private == (["llama-tokenize"] if failed_tool == "llama-tokenize" else
+                       ["llama-tokenize", "llama-completion"])
+    assert directory.is_dir() and not list(directory.iterdir())
+    count = len(calls)
+    with pytest.raises(FileExistsError):
+        call(lock)
+    assert len(calls) == count
 
 
 @pytest.mark.parametrize("fault", ["missing", "batch", "seal", "both", "lock", "ok", "empty"])

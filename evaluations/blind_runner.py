@@ -194,11 +194,14 @@ def locked_run(recovered_swap, reviewed_lock_digest, *, model, model_sha256):
     with (p.ROOT / "pilot.lock").open("r") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         h.require(not (h.ROOT / "answers.json").exists())
-        # Same namespace as v1. Reservation first; a crash, failed preflight,
-        # hash mismatch or partial output consumes the run, even if no labels opened.
+        # Check under the pilot lock before any gate or worker, including public ones.
         directory = h.ROOT / "attempt-v1"
-        directory.mkdir(mode=0o700)
-        sync_dir(h.ROOT)
+        try:
+            directory.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise FileExistsError("blind attempt already used")
         isolated(_preflight, h.ROOT, reviewed_lock_digest)
         manifest = h.manifest(h.ROOT, reviewed_lock_digest)
         questions = h.member(h.ROOT, manifest, "questions")
@@ -206,5 +209,9 @@ def locked_run(recovered_swap, reviewed_lock_digest, *, model, model_sha256):
         weights = pinned_model(model, model_sha256)
         base = window(guard)
         compare(weights, base, guard)  # public only; no prediction on mismatch
+        # The next operation can pass the first private frame to the tokenizer.
+        # mkdir is exclusive even if another writer ignored the advisory lock.
+        directory.mkdir(mode=0o700)
+        sync_dir(h.ROOT)
         digest = seal_outputs(directory, questions, lambda q: infer(q, base, guard, weights))
         return isolated(_score, h.ROOT, directory, reviewed_lock_digest, digest)
