@@ -19,6 +19,7 @@ FLAGS = ("-n", "96", "-b", "64", "-ub", "64", "--seed", "42", "--temp", "0",
 def profile(binary, model):
     exe, weights = (json.dumps(str(path.resolve(strict=True))) for path in (binary, model))
     libraries = []
+    discovery = ""
     if binary in p.HASHES:
         libs = ["libomp/lib/libomp.dylib", "llama.cpp/lib/libllama.1.dylib", "llama.cpp/lib/libllama-common.1.dylib",
                 "ggml/lib/libggml.1.dylib", "ggml/lib/libggml-base.1.dylib",
@@ -26,6 +27,9 @@ def profile(binary, model):
                 "ggml/libexec/libggml-cpu-apple_m4.so"]
         if binary.name == "llama-completion":
             libs.append("llama.cpp/lib/libllama-completion-impl.dylib")
+            # ggml enumerates this directory before opening the pinned M4 backend.
+            directory = (p.BIN.parent / "opt/ggml/libexec").resolve(strict=True)
+            discovery = f"(allow file-read-data (literal {json.dumps(str(directory))}))\n"
         for name in libs:
             path = (p.BIN.parent / "opt" / name).resolve(strict=True)
             libraries.append(f"(literal {json.dumps(str(path))})")
@@ -40,7 +44,7 @@ def profile(binary, model):
     (literal {exe}) {" ".join(libraries)}
     (subpath "/usr/lib") (subpath "/System/Library"))
 (allow file-read* (literal {weights}))
-"""
+{discovery}"""
 
 
 def worker(model, text, base, guard, tool, flags, *, public_trace=False):

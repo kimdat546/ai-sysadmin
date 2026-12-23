@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import stat
 
 import pytest
 
@@ -243,7 +244,7 @@ sys.exit(1 if sys.argv[1] == 'fail' else 0)
     def spawn(cmd, **opts):
         assert ["--binary-file", "/dev/fd/0"] == cmd[cmd.index("--binary-file"):][:2]
         assert "--stdin" not in cmd and frame not in repr(cmd) and "PrivateMARK" not in repr(opts)
-        assert opts["env"] == r.p.ENV and os.fstat(opts["stdin"].fileno()).st_size == 0
+        assert opts["env"] == r.p.ENV and stat.S_ISFIFO(os.fstat(opts["stdin"].fileno()).st_mode)
         proc = real_spawn([sys.executable, "-B", "-c", child_code, mode], **opts)
         seen.append((proc, opts["stdin"]))
         return proc

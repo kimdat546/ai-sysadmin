@@ -34,6 +34,38 @@ def test_real_sandbox(tmp_path):
         assert b"Operation not permitted" in result.stderr
 
 
+def test_backend_discovery_is_one_completion_directory_literal(monkeypatch, tmp_path):
+    prefix = tmp_path / "prefix"
+    exe_dir = prefix / "bin"
+    exe_dir.mkdir(parents=True)
+    tokenizer, completion = (exe_dir / n for n in ("llama-tokenize", "llama-completion"))
+    weights = tmp_path / "weights"
+    for path in (tokenizer, completion, weights):
+        path.touch()
+    # Homebrew opt paths are symlinks. Verify the resolved literal, not the alias.
+    opt = prefix / "opt"
+    opt.mkdir()
+    cellar = tmp_path / "cellar ggml"
+    cellar.mkdir()
+    (opt / "ggml").symlink_to(cellar, target_is_directory=True)
+    for name in ("libomp/lib/libomp.dylib", "llama.cpp/lib/libllama.1.dylib",
+                 "llama.cpp/lib/libllama-common.1.dylib", "ggml/lib/libggml.1.dylib",
+                 "ggml/lib/libggml-base.1.dylib", "openssl@4/lib/libssl.4.dylib",
+                 "openssl@4/lib/libcrypto.4.dylib", "ggml/libexec/libggml-cpu-apple_m4.so",
+                 "llama.cpp/lib/libllama-completion-impl.dylib"):
+        path = opt / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    monkeypatch.setattr(r.p, "BIN", exe_dir)
+    monkeypatch.setattr(r.p, "HASHES", {completion: "unused", tokenizer: "unused"})
+    literal = json.dumps(str(cellar / "libexec"))
+    rule = f"(allow file-read-data (literal {literal}))"
+    listing = r.profile(completion, weights)
+    assert listing.splitlines().count(rule) == 1 and listing.count(literal) == 1
+    assert literal not in r.profile(tokenizer, weights)
+    assert listing.count(".so") == 1
+
+
 @pytest.mark.parametrize("tokens", ["[]", "[true]", "[1,1]", json.dumps([0]*1793)])
 def test_phases(monkeypatch, tokens):
     calls = []

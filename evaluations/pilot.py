@@ -241,16 +241,21 @@ def run(model, tool, prompt, flags, base, stats, context=CONTEXT, *, private_pro
             if drained - tick > LAG_NS:
                 _record_sample(stats, tick, polling, drained, None)
             # Sandbox denies fork. Sum supervisor and worker even for tokenization.
+            parent_rss = task_info(os.getpid()).resident
             try:
-                parent_rss = task_info(os.getpid()).resident
                 child = task_info(proc.pid)
-                rss = (parent_rss + child.resident) / 1048576
-            except RuntimeError:
+            except RuntimeError as missing:
+                # Darwin can lose child task info just before exit status is visible.
+                # Only a confirmed exit may take the done path; charge the wait to
+                # this sample, then drain/reap and verify the normal status and guards.
                 if proc.poll() is None:
-                    raise
-                # Worker exited during inspection. Check elapsed time before draining.
+                    try:
+                        proc.wait(timeout=0.05)
+                    except subprocess.TimeoutExpired:
+                        raise missing from None
                 done = True
             else:
+                rss = (parent_rss + child.resident) / 1048576
                 stats["peak"] = max(stats["peak"], rss)
                 observed = time.monotonic_ns()
                 current = sample()
