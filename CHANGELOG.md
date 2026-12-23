@@ -239,3 +239,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 23/12 ICT · SYS-023 đọc `get_machine_capacity` v1 thật qua MCP chỉ đọc, thêm bộ đọc lịch sử 24 giờ và tư vấn theo áp lực máy (PR #3, #5). Runner chấm kín chạy được trong Seatbelt trên chuỗi công khai (PR #4). Cả bộ 1.184 test đạt trên Mac. Chi phí và quota vẫn `unknown`.
 
 - 23/12 ICT · SYS-023 tách quy tắc cho việc ngắn và việc dài, sửa lỗi loại oan máy từng có áp lực cao trong 24 giờ (PR #6).
+
+- 23/12 ICT · SYS-023 trả lời rõ phần tiền thuê khi có ứng viên trong ba máy có sẵn (PR #7), tách khỏi `cost` và `quota` của MCP. Ghi nhận thứ tự nơi chạy chủ chọn: Cloudflare free, GitHub Actions, VPS, ThinkPad và Mac.
