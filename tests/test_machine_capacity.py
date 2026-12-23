@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,7 @@ def test_original_fixture_and_boundary(packet):
     assert out["required_with_headroom_bytes"] == 4578 * 2**20
     assert out["quota"] == {"status": "unknown"} and out["cost"]["incremental_usd"] is None
     assert "selected" not in out and not out["execution_authorized"] and not out["reserved"]
-    assert "Chưa rõ chi phí và quota" in out["text"]
+    assert out["local_machine_rental"] is None
     for m in packet["machines"]:
         m["latest"]["ram_available_bytes"] = 4578 * 2**20
     gib = answer(packet, q=Q.replace("GB", "GiB"))
@@ -226,3 +227,60 @@ def test_consult_three_hours_same_as_180_minutes(packet, tmp_path, capsys):
 def test_reason_projection_is_finite(packet, wire, code):
     packet["machines"][0]["window_24h"]["pressure_reasons"] = [wire]
     assert answer(packet)["candidates"][0]["pressure_reasons"] == [code]
+
+@pytest.mark.parametrize("candidate_ids", [[], ["mac"], ["thinkpad-e480"], ["vps"], list(mc.ROSTER)])
+def test_local_machine_rental_is_not_a_provider_quote(packet, candidate_ids):
+    for machine in packet["machines"]:
+        if machine["machine_id"] in candidate_ids:
+            machine["latest"]["ram_available_bytes"] = 6 * 2**30
+    out = answer(packet)
+    assert set(out["ranking"]) == set(candidate_ids)
+    assert out["cost"] == packet["cost"] == {"status": "unknown", "incremental_usd": None}
+    assert out["quota"] == packet["quota"] == {"status": "unknown"}
+    assert out["reserved"] is out["execution_authorized"] is False and "selected" not in out
+    text = out["text"]
+    assert "Chưa rõ chi phí và quota" not in text
+    assert "miễn phí" not in text.lower()
+    assert not re.search(r"\d[\d., ]*\s*(?:đồng|VND|USD|đ(?!\w)|₫|\$)", text, re.I)
+    if candidate_ids:
+        assert out["local_machine_rental"] == {
+            "status": "no_additional_rental",
+            "machine_ids": out["ranking"],
+            "source": {"kind": "owner_confirmation", "date": "2026-12-23"},
+            "excludes": ["electricity", "paid_services_called_by_task"],
+        }
+        assert "Không phát sinh tiền thuê máy thêm" in text
+        assert "Tiền điện chưa đo" in text and "dịch vụ trả phí" in text
+    else:
+        assert out["local_machine_rental"] is None
+        assert "tiền thuê" not in text.lower()
+
+
+def test_local_policy_cannot_enter_wire_format(packet):
+    with pytest.raises(ValueError):
+        answer({**packet, "local_machine_rental": {"status": "no_additional_rental"}})
+    packet["machines"][-1]["machine_id"] = "synthetic-other"
+    packet["machines"][-1]["window_24h"]["machine_id"] = "synthetic-other"
+    with pytest.raises(ValueError):
+        answer(packet)
+
+
+@pytest.mark.parametrize("enough", [True, False])
+def test_both_capacity_clis_share_rental_conclusion(packet, tmp_path, capsys, enough):
+    from app import consult
+    if enough:
+        packet["machines"][2]["latest"]["ram_available_bytes"] = 6 * 2**30
+    path = tmp_path / "capacity.json"
+    path.write_text(json.dumps(packet))
+    direct = [Q, "--file", str(path), "--replay-at", str(NOW)]
+    shared = [Q, "--machine-capacity", str(path), "--now", "2027-01-15T08:00:00Z"]
+    assert mc.main(direct) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert consult.main(shared) == 0
+    via_consult = json.loads(capsys.readouterr().out)
+    assert result["local_machine_rental"] == via_consult["local_machine_rental"]
+    assert (result["local_machine_rental"] is not None) == enough
+    assert mc.main([*direct, "--text"]) == 0
+    direct_text = capsys.readouterr().out
+    assert consult.main([*shared, "--text"]) == 0
+    assert capsys.readouterr().out == direct_text == result["text"] + "\n"
