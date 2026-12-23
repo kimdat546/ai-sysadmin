@@ -145,16 +145,30 @@ def advise(report, question, *, now):
 def main(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("question")
-    parser.add_argument("--file", type=Path, required=True)
+    sources = parser.add_mutually_exclusive_group(required=True)
+    sources.add_argument("--file", type=Path)
+    sources.add_argument("--mcp-url", help="URL HTTPS /mcp đã được chủ xác minh")
+    parser.add_argument("--allow-network", action="store_true", help="Cho phép đúng một lần đọc qua MCP")
     parser.add_argument("--replay-at", type=int, help="Mốc UTC giả lập, chỉ cho mẫu ngoại tuyến")
     parser.add_argument("--text", action="store_true")
     args = parser.parse_args(argv)
+    from app import capacity_mcp
     try:
-        with args.file.open("rb") as f:
-            report = parse(f.read(MAX_EXPORT_BYTES + 1))
+        if args.mcp_url is not None:
+            if args.replay_at is not None or not parse_request(args.question):
+                raise ValueError("invalid live options")
+            report = capacity_mcp.fetch(args.mcp_url, allow_network=args.allow_network)
+        else:
+            if args.allow_network:
+                raise ValueError("invalid offline options")
+            with args.file.open("rb") as f:
+                report = parse(f.read(MAX_EXPORT_BYTES + 1))
         now = int(time.time()) if args.replay_at is None else args.replay_at
         result = advise(report, args.question, now=now)
-        result["source"] = "offline_file"
+        result["source"] = "mcp_or_private_cache" if args.mcp_url is not None else "offline_file"
+    except capacity_mcp.Unavailable as e:
+        print(f"Chưa lấy được dữ liệu ({e}). Không gửi lại tự động.")
+        return 2
     except (ValueError, OSError):
         print("Chưa lấy được dữ liệu: tệp hoặc yêu cầu không hợp lệ.")
         return 2

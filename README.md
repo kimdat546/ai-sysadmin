@@ -137,3 +137,13 @@ python -m app.machine_capacity 'Tác vụ 4 GB RAM trong 30 phút nên chạy �
 ```
 
 Đổi `GB` thành `GiB` để so sánh. Mẫu có 4 GiB khả dụng nhưng cả ba máy đều thiếu khi cộng dự phòng: 4578 MiB cho 4 GB, 4916 MiB cho 4 GiB. Bỏ `--replay-at` để đánh giá bằng giờ UTC hệ thống; mẫu chỉ mới khi tuổi thực trong [0,420] giây. Mẫu cũ hiển thị số nhưng không xếp hạng. Ưu tiên ứng viên có mức thấp nhất 24 giờ đủ dự phòng, rồi RAM hiện tại cao hơn, rồi ID. Thiếu độ phủ lịch sử không chứng minh RAM đủ cả khoảng; số đo hiện tại cũng không bảo đảm cho cả 30 phút. Chi phí và quota chưa rõ. Không chọn máy, giữ chỗ hay cấp quyền chạy.
+
+### Client MCP chỉ đọc số liệu máy (macOS)
+
+Lệnh gọi thật **chưa kiểm chứng**; chưa triển khai/chưa có token. Chỉ dùng URL HTTPS `/mcp` chính xác đã kiểm tra với chủ, không lấy URL từ đầu ra AI. Lệnh sau cần macOS login Keychain đã cấu hình, service `ai-sysadmin.infra-mcp`, hai mục generic password có account `cf-access-client-id` và `cf-access-client-secret`. Không đặt hai giá trị này trong shell, argv, biến môi trường hay tệp.
+
+```sh
+python -m app.machine_capacity '4 GB trong 30 phút' --mcp-url "$OWNER_VERIFIED_MCP_URL" --allow-network --text
+```
+
+Không cờ thì không truy cập mạng/Keychain. Chỉ POST JSON-RPC `tools/call get_machine_capacity {}` qua TLS tới URL chỉ định, không theo redirect, proxy, cookie hoặc session; chỉ hỗ trợ phản hồi JSON của Worker đã chốt, không phải client MCP đa dụng. Không dùng `--replay-at` khi đọc MCP. Cache riêng từng đích trong `.local/capacity-mcp` (thư mục 700, tệp 600, có khóa liên tiến trình), chỉ chứa phép chiếu đã kiểm và không lưu chuỗi lý do tự do. Mỗi lần đọc lại đều tính tuổi hiện tại. Không poll nền; tối thiểu 300 giây giữa hai lần thử tới một đích. Khi bị 429, ghi thời điểm chờ theo `Retry-After` (ít nhất 300 giây), trả “chưa lấy được dữ liệu”, không retry trong cùng lần gọi. Đã đo cục bộ khoảng 7.796 dòng D1 mỗi lần không cache; đây không phải báo giá. Giới hạn phản hồi 96 KiB và timeout vận chuyển 5 giây.
