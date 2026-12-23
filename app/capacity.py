@@ -211,6 +211,7 @@ def add_sources(parser, *, offline_only=False):
     inputs = parser.add_mutually_exclusive_group(required=not offline_only)
     if offline_only:
         parser.set_defaults(live_ardia=None)
+        inputs.add_argument("--machine-capacity", type=Path, help="Tệp machine_capacity v1, chỉ đọc")
         inputs.add_argument("--machine-evidence", type=Path, help="Bản xuất lịch sử M6 v1, chỉ đọc")
     else:
         inputs.add_argument("--live-ardia", metavar="TAB", help="Tab Dashboard đã đăng nhập, chỉ GET Machines")
@@ -218,7 +219,7 @@ def add_sources(parser, *, offline_only=False):
     inputs.add_argument("--snapshot", type=Path, help="Mảng mẫu Dashboard đã làm sạch")
     parser.add_argument("--evidence", type=Path, help="Quyền, giới hạn và giá theo mẫu máy")
     parser.add_argument("--finance", type=Path, help="Hóa đơn và quota theo kỳ")
-    parser.add_argument("--now", required=offline_only, help="Phát lại tệp tại mốc UTC")
+    parser.add_argument("--now", help="Phát lại tệp tại mốc UTC")
     parser.add_argument("--cpu", type=int, default=1)
     parser.add_argument("--disk-mib", type=int, default=512)
     parser.add_argument("--privacy", choices=["private", "public"], default="private")

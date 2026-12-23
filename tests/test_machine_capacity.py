@@ -88,3 +88,65 @@ def test_duplicate_and_excess_size():
     for bad in (text.replace('"version": 1', '"version": 2, "version": 1'), text + ' ' * 65536):
         with pytest.raises(ValueError):
             mc.parse(bad)
+
+
+def test_pressure_before_ram_and_history(packet):
+    for i, row in enumerate(packet["machines"]):
+        row["latest"]["ram_available_bytes"] = (8 - i) * 2**30
+    mac, pc, vps = (r["window_24h"] for r in packet["machines"])
+    mac["pressure_at_reference"] = "high"
+    pc["pressure_at_reference"] = "medium"
+    vps["window_pressure"] = "high"
+    out = answer(packet)
+    assert out["ranking"] == ["vps", "thinkpad-e480"]
+    assert not out["candidates"][0]["tentative"]
+    assert "áp lực cao" in out["candidates"][0]["reason"]
+    assert "CPU đã dùng 15%" in out["text"]
+    assert "áp lực tại mốc đánh giá trung bình" in out["text"]
+    assert "áp lực trong 24 giờ cao" in out["text"]
+    pc["pressure_at_reference"] = "unknown"
+    assert answer(packet)["ranking"] == ["vps", "thinkpad-e480"]
+    assert "áp lực tại mốc đánh giá chưa rõ" in answer(packet)["text"]
+
+
+@pytest.mark.parametrize(("unit", "divisor"), [("GB", 10**9), ("GiB", 2**30)])
+def test_text_conservative_rounding_and_age(packet, unit, divisor):
+    row = packet["machines"][0]
+    required = answer(packet, q=Q.replace("GB", unit))["required_with_headroom_bytes"]
+    # One byte below an exact integer boundary; do not round 4.999.. up to 5.00.
+    row["latest"]["ram_available_bytes"] = divisor * 5 - 1
+    row["window_24h"]["observations"]["ram_available_min_bytes"] = divisor * 4 - 1
+    for delta, label in ((0, "mới"), (420, "mới"), (421, "đã cũ")):
+        out = answer(packet, NOW + delta, Q.replace("GB", unit))
+        text = out["text"]
+        ceil = -(-(required * 100) // divisor)
+        assert f"{ceil//100},{ceil%100:02d} {unit}" in text
+        assert f"4,99 {unit}" in text and f"3,99 {unit}" in text
+        assert f"{label}, {delta} giây" in text
+        assert not any(raw in text for raw in ("MiB", " byte", "fresh", "stale", "missing"))
+        assert out["candidates"][0]["ram_available_bytes"] == divisor * 5 - 1
+        assert out["required_with_headroom_bytes"] == required
+    row["latest"].update(dict.fromkeys(("age_s", "observed_utc_s", *mc.METRICS)))
+    row["latest"].update(freshness="missing", reasons=["no_status_row"])
+    text = answer(packet)["text"]
+    assert "thiếu số đo, tuổi chưa rõ" in text and "CPU đã dùng chưa rõ" in text
+    # Comparison uses exact bytes, not the display values.
+    row = packet["machines"][1]
+    row["latest"]["ram_available_bytes"] = required - 1
+    assert "thinkpad-e480" not in answer(packet, q=Q.replace("GB", unit))["ranking"]
+    row["latest"]["ram_available_bytes"] += 1
+    assert "thinkpad-e480" in answer(packet, q=Q.replace("GB", unit))["ranking"]
+
+
+def test_consult_uses_same_offline_advice_without_mcp(packet, tmp_path, capsys, monkeypatch):
+    from app import capacity_mcp, consult
+    monkeypatch.setattr(capacity_mcp, "fetch", lambda *a, **kw: pytest.fail("consult must stay offline"))
+    args = [Q, "--machine-capacity", str(FIXTURE), "--now", "2027-01-15T08:00:00Z"]
+    assert consult.main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert not result["executed"] and not result["execution_authorized"] and not result["reserved"]
+    assert result["text"] == answer(packet)["text"]
+    assert consult.main([*args, "--text"]) == 0
+    assert capsys.readouterr().out.rstrip() == result["text"]
+    assert consult.main([*args, "--finance", str(tmp_path / "do-not-read")]) == 2
+    assert not json.loads(capsys.readouterr().out)["reserved"]

@@ -80,6 +80,23 @@ def parse(raw):
     return Capacity.model_validate_json(strict_json(raw, max_bytes=MAX_EXPORT_BYTES))
 
 
+def read_file(path):
+    with path.open("rb") as f:
+        return parse(f.read(MAX_EXPORT_BYTES + 1))
+
+
+_FRESH_VI = {"fresh": "mới", "stale": "đã cũ", "missing": "thiếu số đo"}
+_PRESSURE_VI = {"low": "thấp", "medium": "trung bình", "high": "cao", "unknown": "chưa rõ"}
+
+
+def _ram_text(value, unit, *, round_up=False):
+    if value is None:
+        return "chưa rõ"
+    divisor = 10**9 if unit == "GB" else 2**30
+    cents = (100 * value + (divisor - 1 if round_up else 0)) // divisor
+    return f"{cents // 100},{cents % 100:02d} {unit}"
+
+
 def advise(report, question, *, now):
     request = parse_request(question)
     if not request:
@@ -91,6 +108,8 @@ def advise(report, question, *, now):
     rows = []
     for m in report.machines:
         sample = m.latest
+        w = m.window_24h
+        pressure = w.pressure_at_reference
         age = None if sample.observed_utc_s is None else now - sample.observed_utc_s
         if report.evaluated_at_utc_s > now or (age is not None and age < 0):
             freshness, why = "missing", "báo cáo hoặc quan sát ở tương lai"
@@ -99,13 +118,14 @@ def advise(report, question, *, now):
             freshness, why = "missing", "thiếu mẫu máy hợp lệ"
         elif age > MAX_AGE:
             freshness, why = "stale", "mẫu quá 420 giây"
+        elif pressure == "high":
+            freshness, why = "fresh", "loại do áp lực cao tại mốc đánh giá"
         elif sample.ram_available_bytes is None:
             freshness, why = "fresh", "thiếu RAM khả dụng"
         elif sample.ram_available_bytes < required:
             freshness, why = "fresh", "không đủ RAM sau dự phòng"
         else:
             freshness, why = "fresh", "đủ RAM quan sát sau dự phòng"
-        w = m.window_24h
         minimum = w.observations.ram_available_min_bytes
         # A partial minimum is descriptive only; never call it a 24h floor.
         c = w.coverage
@@ -121,20 +141,33 @@ def advise(report, question, *, now):
         rows.append(dict(id=m.machine_id, observed_utc_s=sample.observed_utc_s, age_s=age, freshness=freshness,
                          ram_available_bytes=value, cpu_used_pct=sample.cpu_used_pct if freshness != "missing" else None,
                          window_min_bytes=minimum, window_comparable=covered, reason=why,
-                         tentative=freshness == "fresh" and value is not None and value >= required))
-    # Order candidates by corroborated 24h floor, current spare RAM, then canonical id.
+                         pressure_at_reference=pressure, window_pressure=w.window_pressure,
+                         tentative=(freshness == "fresh" and pressure != "high" and value is not None
+                                    and value >= required)))
+    # Low pressure first, then corroborated 24h floor, available RAM and ID.
     ranked = sorted((r for r in rows if r["tentative"]), key=lambda r: (
-        not (r["window_comparable"] and r["window_min_bytes"] >= required), -r["ram_available_bytes"], r["id"]))
-    lines = [f'{detail["ram_value"]} {detail["ram_unit"]} ({detail["ram_bytes"]} byte), {minutes} phút: '
-             f'cần {job.required_mib} MiB kể cả dự phòng.',
+        r["pressure_at_reference"] != "low", not (r["window_comparable"] and r["window_min_bytes"] >= required), -r["ram_available_bytes"], r["id"]))
+    unit = detail["ram_unit"]
+    lines = [f'{_ram_text(detail["ram_bytes"], unit)} RAM trong {minutes} phút: '
+             f'cần {_ram_text(required, unit, round_up=True)} kể cả dự phòng.',
              ("Ứng viên tạm thời theo thứ tự: " + ", ".join(r["id"] for r in ranked) + "."
               if ranked else "Chưa có ứng viên tạm thời.")]
     for r in rows:
-        current = "chưa rõ" if r["ram_available_bytes"] is None else f'{r["ram_available_bytes"]} byte'
-        floor = "chưa rõ" if r["window_min_bytes"] is None else f'{r["window_min_bytes"]} byte'
-        hist = ("đủ sau dự phòng" if r["window_min_bytes"] >= required else "dưới mức cần") if r["window_comparable"] else "chưa đủ bằng chứng 24 giờ"
-        lines.append(f'{r["id"]}: {current} ({r["freshness"]}); {r["reason"]}. '
-                     f'Thấp nhất đã quan sát: {floor} ({hist}).')
+        age = "tuổi chưa rõ" if r["age_s"] is None else f'{r["age_s"]} giây'
+        current = _ram_text(r["ram_available_bytes"], unit)
+        minimum = _ram_text(r["window_min_bytes"], unit)
+        cpu = "chưa rõ" if r["cpu_used_pct"] is None else f'{r["cpu_used_pct"]:g}%'.replace(".", ",")
+        hist = ("đủ sau dự phòng" if r["window_min_bytes"] >= required else "dưới mức cần"
+                ) if r["window_comparable"] else "chưa đủ bằng chứng 24 giờ"
+        warnings = []
+        if r["pressure_at_reference"] != "low":
+            warnings.append(f'áp lực tại mốc đánh giá {_PRESSURE_VI[r["pressure_at_reference"]]}')
+        if r["window_pressure"] != "low":
+            warnings.append(f'áp lực trong 24 giờ {_PRESSURE_VI[r["window_pressure"]]}')
+        warning = " Cảnh báo: " + "; ".join(warnings) + "." if warnings else ""
+        lines.append(f'{r["id"]}: RAM trống {current} ({_FRESH_VI[r["freshness"]]}, {age}); '
+                     f'CPU đã dùng {cpu}; {r["reason"]}. Thấp nhất đã quan sát trong 24 giờ: '
+                     f'{minimum} ({hist}).{warning}')
     lines.append(f"Chưa rõ chi phí và quota; không bảo đảm RAM trong {minutes} phút, không giữ chỗ hay cấp quyền chạy.")
     return dict(text="\n".join(lines), evaluated_at_utc_s=report.evaluated_at_utc_s, as_of_utc_s=now,
                 candidates=rows, ranking=[r["id"] for r in ranked], requested_bytes=detail["ram_bytes"],
@@ -161,8 +194,7 @@ def main(argv=None):
         else:
             if args.allow_network:
                 raise ValueError("invalid offline options")
-            with args.file.open("rb") as f:
-                report = parse(f.read(MAX_EXPORT_BYTES + 1))
+            report = read_file(args.file)
         now = int(time.time()) if args.replay_at is None else args.replay_at
         result = advise(report, args.question, now=now)
         result["source"] = "mcp_or_private_cache" if args.mcp_url is not None else "offline_file"

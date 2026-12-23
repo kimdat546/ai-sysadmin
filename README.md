@@ -133,10 +133,10 @@ Bỏ `--text` để xem JSON và lý do theo máy. `--now` là giờ đối chi�
 Mẫu tổng hợp được sao đúng byte từ [Infrastructure tại cff6428](https://github.com/kimdat546/infrastructure/blob/cff6428/fixtures/placement/machine-capacity-v1.example.json). Chạy ngoại tuyến:
 
 ```sh
-python -m app.machine_capacity 'Tác vụ 4 GB RAM trong 30 phút nên chạy ở đâu, có phát sinh chi phí không?' --file fixtures/machine-capacity-v1.example.json --replay-at 1800000000 --text
+python -m app.consult 'Tác vụ 4 GB RAM trong 30 phút nên chạy ở đâu, có phát sinh chi phí không?' --machine-capacity fixtures/machine-capacity-v1.example.json --now 2027-01-15T08:00:00Z --text
 ```
 
-Đổi `GB` thành `GiB` để so sánh. Mẫu có 4 GiB khả dụng nhưng cả ba máy đều thiếu khi cộng dự phòng: 4578 MiB cho 4 GB, 4916 MiB cho 4 GiB. Bỏ `--replay-at` để đánh giá bằng giờ UTC hệ thống; mẫu chỉ mới khi tuổi thực trong [0,420] giây. Mẫu cũ hiển thị số nhưng không xếp hạng. Ưu tiên ứng viên có mức thấp nhất 24 giờ đủ dự phòng, rồi RAM hiện tại cao hơn, rồi ID. Thiếu độ phủ lịch sử không chứng minh RAM đủ cả khoảng; số đo hiện tại cũng không bảo đảm cho cả 30 phút. Chi phí và quota chưa rõ. Không chọn máy, giữ chỗ hay cấp quyền chạy.
+Đổi `GB` thành `GiB` để so sánh. Mẫu có 4 GiB khả dụng nhưng cả ba máy đều thiếu khi cộng dự phòng: 4578 MiB cho 4 GB, 4916 MiB cho 4 GiB. Trong lệnh trên, bỏ `--now` để đánh giá bằng giờ UTC hệ thống; mẫu chỉ mới khi tuổi thực trong [0,420] giây. Mẫu cũ hiển thị số nhưng không xếp hạng. Loại máy có áp lực cao tại mốc đánh giá; ưu tiên áp lực thấp trước trung bình hoặc chưa rõ. Trong mỗi nhóm, ưu tiên mức thấp nhất 24 giờ đủ dự phòng, rồi RAM hiện tại cao hơn, rồi ID. Áp lực trong cửa sổ khác thấp được cảnh báo. Bản chữ dùng đơn vị người hỏi: RAM trống làm tròn xuống, RAM cần làm tròn lên tới hai chữ số; các phép so sánh và trường byte trong JSON vẫn chính xác. `app.consult` chỉ đọc tệp, không gọi MCP. Thiếu độ phủ lịch sử không chứng minh RAM đủ cả khoảng; số đo hiện tại cũng không bảo đảm cho cả 30 phút. Chi phí và quota chưa rõ. Không chọn máy, giữ chỗ hay cấp quyền chạy.
 
 ### Client MCP chỉ đọc số liệu máy (macOS)
 
