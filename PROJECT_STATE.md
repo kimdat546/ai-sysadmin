@@ -1,5 +1,11 @@
 # Project state
-## Hiện hành 21/12/2026 ICT · SYS-017/019/020 cài sạch và rollback offline
+## Hiện hành 23/12/2026 ICT · SYS-013/014 so sánh model local
+
+[Báo cáo và khuyến nghị](evaluations/2026-12-23-local.md), [handoff](docs/sessions/2026-12-23-local.md) từ adb3f80. **Chưa model nào đủ tốt để tư vấn trực tiếp.** Đúng ý trên sáu câu công khai là Qwen3-VL-2B 5/6, Qwen3-1.7B 4/6, Qwen3-0.6B 2/6, Granite 4.2 3B 1/5. Không model nào có câu đạt trọn. Gemma 4 E2B chưa đo được vì vượt trần RSS 2000 MiB.
+
+Khi mã lo từ chối và trích dẫn, hệ thống đúng 20/20 câu phát triển, bằng đường mặc định không gọi model. Giữ mặc định đó. SYS-013/014 còn mở vì chưa có đánh giá độc lập. Không nới guard, không dùng E480 hay cloud, chi mới 0 USD. Chủ cho phép dùng tài khoản Claude để phát triển từ hôm nay.
+
+## 21/12/2026 ICT · SYS-017/019/020 cài sạch và rollback offline
 
 [Handoff, tiêu chí, hash và sổ](docs/sessions/2026-12-21-clean-release.md) từ cd7eb4f. **442/442 ca chọn lọc tại 3551366** đạt đủ 1.326 pha, thu hồi hết tiến trình con của chín nhóm. Khôi phục bốn DB sau khi loại bỏ nguồn, kiểm CLI và ASGI, lịch sử, gateway và drill. Quay lui từ gói gây lỗi health 503 về gói tốt b457092 giữ được giao dịch mới, khoản giữ và chống phát lại. Chỉ trên fixture, cùng VM và UID, dùng chung Python nền và khóa hợp tác. [V1.0](evaluations/README.md) chưa đạt.
 

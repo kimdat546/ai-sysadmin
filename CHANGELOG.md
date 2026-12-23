@@ -233,3 +233,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 21/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-21-linux-319.md) sửa trùng tên đối số uri trong kiểm thử SQLite, kiểm bốn URI chỉ đọc ngay khi phục hồi. Đạt 319/319 ca tại b457092 trên ARM64. Hai lượt dùng 448 giây, đã xác nhận dừng và TTL tạm dừng.
 
 - 21/12 ICT · [SYS-017/019/020](docs/sessions/2026-12-21-clean-release.md) thêm gói cài sạch và diễn tập E2E trên fixture, kiểm hai mốc bốn DB và rollback 200 → 503 → 200 giữ giao dịch mới. Đạt 442/442 ca chọn lọc tại 3551366 trên ARM64. Đã dừng đúng VM, thêm 299 giây, còn 0,87 USD theo sổ.
+
+- 23/12 ICT · [SYS-013/014](evaluations/2026-12-23-local.md) thêm runner so sánh model local dùng lại guard của pilot, bản ghi 38 lượt và phát lại nhánh hệ thống. Qwen3-VL-2B đúng ý 5/6, chưa model nào đủ tốt để tư vấn trực tiếp. Giữ `consult` mặc định không gọi model.

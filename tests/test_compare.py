@@ -7,6 +7,7 @@ from evaluations import mac_guard, pilot
 
 EXCERPT = "Khi bàn giao ca, ghi giờ nhận ca và các việc còn mở vào sổ trực."
 QUESTION = "Khi bàn giao ca cần ghi gì?"
+ACCEPTED = {("original", 1), ("original", 2), ("variants", 2)}
 
 
 def test_qwen_frame_is_the_pilot_frame():
@@ -76,3 +77,23 @@ def test_limits_unchanged():
         with pytest.raises(RuntimeError):
             guard(base, base | change, rss, elapsed)
     assert (pilot.PERIOD_NS, pilot.LAG_NS) == (100_000_000, 200_000_000)
+
+
+def test_recorded_system_arm():
+    """Replay recorded text only. A missing output uses the quote like any rejected one."""
+    path = c.LABELS.with_name("2026-12-23-local.jsonl")
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    said = {tuple(r["key"][1:]): c.clean(r["answer"]) for r in rows
+            if r["key"][0] == "express" and "answer" in r}
+    quotes = {k: v[0] for k, v in json.loads(c.LABELS.read_text())["quotes"].items()}
+    kinds = {}
+    for group, i, question, now, expected in c.development():
+        row = c.compose(question, now, lambda *_: said.get((group, i)))
+        kinds[group, i] = row["kind"]
+        if row["kind"] == "model":
+            assert row["final"] == f"{said[group, i]} [{expected}]"
+        else:
+            assert row["final"] == quotes.get(expected, "Thiếu căn cứ")
+    assert len(said) == 6
+    assert {k for k, v in kinds.items() if v == "model"} == ACCEPTED
+    assert sum(v == "abstain" for v in kinds.values()) == 11
