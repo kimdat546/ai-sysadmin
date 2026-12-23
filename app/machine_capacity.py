@@ -17,6 +17,8 @@ SAFE = 2**53 - 1
 Bytes = Annotated[int, Field(ge=0, le=SAFE)]
 MAX_AGE = 420
 DISK_MIN_BYTES = 20_000_000_000  # placement::classify, SI GB
+# Local policy, independent of the MCP roster or any provider billing data.
+OWNER_FIXED_RENTAL_MACHINES = frozenset({"mac", "thinkpad-e480", "vps"})
 RANK = {"low": 0, "medium": 1, "unknown": 2, "high": 3}
 MISSING = {"no_status_row", "ambiguous_status", "invalid_time", "future_sample", "invalid_status"}
 METRICS = ("cpu_used_pct", "ram_total_bytes", "ram_available_bytes", "root_available_bytes")
@@ -106,6 +108,14 @@ def _ram_text(value, unit, *, round_up=False):
     return f"{cents // 100},{cents % 100:02d} {unit}"
 
 
+def _local_machine_rental(ranking):
+    if not ranking or not OWNER_FIXED_RENTAL_MACHINES.issuperset(ranking):
+        return None
+    return {"status": "no_additional_rental", "machine_ids": list(ranking),
+            "source": {"kind": "owner_confirmation", "date": "2026-12-23"},
+            "excludes": ["electricity", "paid_services_called_by_task"]}
+
+
 def advise(report, question, *, now):
     request = parse_request(question, allow_hours=True)
     if not request:
@@ -169,10 +179,12 @@ def advise(report, question, *, now):
         max(RANK[r["pressure_at_reference"]], RANK[r["window_pressure"]]),
         not (r["window_comparable"] and r["window_min_bytes"] >= required),
         -r["ram_available_bytes"], r["id"]))
+    ranking = [r["id"] for r in ranked]
+    rental = _local_machine_rental(ranking)
     unit = detail["ram_unit"]
     lines = [f'{_ram_text(detail["ram_bytes"], unit)} RAM trong {minutes} phút: '
              f'cần {_ram_text(required, unit, round_up=True)} kể cả dự phòng.',
-             ("Ứng viên tạm thời theo thứ tự: " + ", ".join(r["id"] for r in ranked) + "."
+             ("Ứng viên tạm thời theo thứ tự: " + ", ".join(ranking) + "."
               if ranked else "Chưa có ứng viên tạm thời.")]
     for r in rows:
         age = "tuổi chưa rõ" if r["age_s"] is None else f'{r["age_s"]} giây'
@@ -195,9 +207,12 @@ def advise(report, question, *, now):
         lines.append(f'{r["id"]}: RAM trống {current} ({_FRESH_VI[r["freshness"]]}, {age}); '
                      f'CPU đã dùng {cpu}; đĩa trống {_ram_text(r["root_available_bytes"], "GB")}; {r["reason"]}. '
                      f'RAM thấp nhất đã quan sát trong 24 giờ: {minimum} ({hist}).{pressure_note}{warning}')
-    lines.append(f"Chưa rõ chi phí và quota; không bảo đảm RAM trong {minutes} phút, không giữ chỗ hay cấp quyền chạy.")
+    if rental is not None:
+        lines.append("Không phát sinh tiền thuê máy thêm khi chạy trên các ứng viên nêu trên. "
+                     "Tiền điện chưa đo; kết luận này không bao gồm dịch vụ trả phí mà tác vụ tự gọi.")
+    lines.append(f"Không bảo đảm RAM trong {minutes} phút, không giữ chỗ hay cấp quyền chạy.")
     return dict(text="\n".join(lines), evaluated_at_utc_s=report.evaluated_at_utc_s, as_of_utc_s=now,
-                candidates=rows, ranking=[r["id"] for r in ranked], requested_bytes=detail["ram_bytes"],
+                candidates=rows, ranking=ranking, local_machine_rental=rental, requested_bytes=detail["ram_bytes"],
                 required_with_headroom_bytes=required, cost=report.cost.model_dump(), quota=report.quota.model_dump(),
                 reserved=False, execution_authorized=False)
 
