@@ -8,7 +8,7 @@ from app.retrieval import fold
 
 # Consume the entire question. Never drop an extra resource, condition or action.
 _RAM = r"(?:ram )?(?P<size>[1-9][0-9]{0,6}) *(?P<unit>gib|gb)(?: ram)?"
-_TIME = r"(?:(?P<minutes>[1-9][0-9]{0,4}) *(?:phut|p)|(?P<half>nua gio))"
+_TIME = r"(?:(?P<minutes>[1-9][0-9]{0,4}) *(?:phut|p)|(?P<half>nua gio)|(?P<hours>[1-9][0-9]{0,2}) *gio)"
 _JOIN = r"(?:, | */ *| (?:trong |va |voi |can |dung |chay )?)"
 _JOB = r"(?:(?:mot )?(?:job|tac vu|cong viec|tien trinh) )?"
 _MACHINE = r"(?:may(?: chu)?|node) nao"
@@ -36,7 +36,7 @@ _PATTERNS = tuple(re.compile(template.format(spec=spec) + _COST_QUESTION)
                   for spec in (_RAM + _JOIN + _TIME, _TIME + _JOIN + _RAM))
 
 
-def parse_request(question):
+def parse_request(question, *, allow_hours=False):
     """Return the two explicit quantities or None. No default RAM or duration."""
     if not 1 <= len(question) <= 256 or not question.isprintable():
         return None
@@ -45,7 +45,11 @@ def parse_request(question):
         match = pattern.fullmatch(query)
         if match:
             flag = "--ram-gib" if match["unit"] == "gib" else "--ram-decimal-gb"
-            return advisor.ram_details(flag, int(match["size"])), 30 if match["half"] else int(match["minutes"])
+            if match["hours"] and not allow_hours:
+                continue
+            minutes = (60 * int(match["hours"]) if match["hours"] else
+                       30 if match["half"] else int(match["minutes"]))
+            return advisor.ram_details(flag, int(match["size"])), minutes
     return None
 
 

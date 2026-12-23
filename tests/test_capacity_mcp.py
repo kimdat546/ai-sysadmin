@@ -204,3 +204,21 @@ def test_bad_cache_mode_not_used(tmp_path):
     with pytest.raises(client.Unavailable, match="unsafe_cache"):
         read(tmp_path,s)
     assert s.requests == 1
+
+
+def test_allowlisted_history_codes_only_on_both_cache_paths(tmp_path):
+    obj = json.loads(EX.read_bytes())
+    m = obj["machines"][0]
+    m["latest"]["ram_available_bytes"] = 6 * 2**30
+    m["window_24h"].update(pressure_at_reference="high", window_pressure="high", pressure_reasons=[
+        "minimum free disk < 20 GB", "average CPU % 85.25 ≥ 70", "CPU speed limit 80% < 100",
+        "disk_lt50", "minimum free disk < 20 GB " + SECRET, "average CPU % 85 ≥ 40"])
+    s = Server(body=envelope(obj))
+    for n in range(2):
+        r = read(tmp_path, s, NOW+n)
+        out = reader.advise(r, "4 GB trong 30 phút", now=NOW+n)
+        assert out["candidates"][0]["pressure_reasons"] == ["disk_lt20", "cpu_high", "mac_cpu_limit", "other"]
+        assert "lý do khác" in out["text"] and "đĩa từng còn dưới 20 GB" in out["text"]
+        data = json.dumps(out, ensure_ascii=False) + repr(r) + next(tmp_path.glob("*.json")).read_text()
+        assert SECRET not in data and "85.25" not in data and "disk_lt50" not in data
+    assert s.requests == 1

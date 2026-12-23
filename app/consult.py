@@ -70,7 +70,7 @@ def consult(question: str, now: str, respond: Callable[[str], str] | None = None
 
 
 def _reply(args):
-    request = capacity_advice.parse_request(args.question)
+    request = capacity_advice.parse_request(args.question, allow_hours=bool(args.machine_capacity))
     incident_query = capacity_advice.asks_incidents(args.question)
     source = args.fixture or args.snapshot or args.machine_evidence or args.machine_capacity
     if not request and not incident_query and not (source or args.evidence or args.finance):

@@ -193,7 +193,7 @@ def _fetch_locked(u, state_path, keychain, post, clock):
             raise Unavailable("invalid_cache")
         if now < state["after"]:
             if "report" in state:
-                return parse(json.dumps(state["report"]))
+                return parse(json.dumps(state["report"]), cached=True)
             if state.get("status") == "rate_limited":
                 raise Unavailable("rate_limited")
             raise Unavailable("cooldown")
@@ -215,12 +215,9 @@ def _fetch_locked(u, state_path, keychain, post, clock):
         raise Unavailable("response_too_large")
     report = _extract(body)
     cache = report.model_dump(mode="json")
-    for m in cache["machines"]:
-        # Never persist server-provided free text. Advice uses the structured pressure/hold/coverage fields.
-        m["window_24h"]["pressure_reasons"] = []
-        m["window_24h"]["unknown_signals"] = []
+    # parse() already removed free text; only canonical pressure IDs can reach disk.
     _write(state_path, {"after": now + WAIT, "report": cache})
-    return parse(json.dumps(cache))
+    return report
 
 
 def fetch(url, *, allow_network=False, tool=TOOL, arguments=None, cache_dir=CACHE,
