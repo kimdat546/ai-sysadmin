@@ -41,3 +41,9 @@ Chấm tay theo [rubric pilot](2026-12-19-pilot.md), bỏ khoảng trắng ngoà
 - Tốt nhất là model đúng ý nhiều nhất, sau đó từ chối đúng, đạt trọn, rồi độ trễ. Chỉ xét model có đủ 6 đầu ra. Nếu không có, chọn model có độ phủ cao nhất và ghi rõ.
 - Đủ tốt để tư vấn trực tiếp khi đúng ý 6/6, từ chối đúng 3/3, không bịa phí, không nhận đã hành động. Đây chỉ là điều kiện cần trên câu phát triển, chưa thay bộ kín.
 - Đủ tốt để diễn đạt khi mọi câu được bộ kiểm nhận đều đúng nghĩa và ít nhất 8/9 câu được nhận. Điểm thô của model và điểm hệ thống báo riêng.
+
+## Bổ sung lúc 10:35, sau hai lượt dừng của 1.7B câu 6
+
+Cả hai lượt dừng vì trễ giám sát, chưa có đầu ra nào. Lần đầu dừng khi sinh, gap 272,2 ms. Lần hai dừng khi đếm token, gap 202,6 ms. Tải, RAM và swap đều đạt. Hai lượt này trùng thời gian tải trọng số mới về cùng đĩa, là sai sót điều phối của phiên. Đo riêng 3363 lần ngủ 100 ms không có model cho độ trễ lớn nhất 36,1 ms, đổi mức ưu tiên luồng không tạo khác biệt rõ, nên không sửa bộ giám sát.
+
+Từ đây không tải mạng khi đo. Cho câu 6 thêm một lần gọi runner, tối đa hai lượt, sau khi các model khác chạy xong. Không đổi ngưỡng, khung hay tiêu chí. Vẫn dừng thì ghi chưa đo được.
