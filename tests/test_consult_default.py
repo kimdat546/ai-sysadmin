@@ -69,7 +69,7 @@ def no_spend(monkeypatch):
     forbidden.assert_not_called()
 
 
-@pytest.mark.parametrize("group,index,question,label,now", cases())
+@pytest.mark.parametrize("group,index,question,label,now", tuple(cases()))
 def test_default_and_control(group, index, question, label, now, previous, no_spend,
                              monkeypatch, capsys):
     result = consult.consult(question, now)
@@ -125,7 +125,7 @@ def cli(*args, code=0):
     return json.loads(p.stdout)
 
 
-@pytest.mark.parametrize("group,index,question,label,now", cases())
+@pytest.mark.parametrize("group,index,question,label,now", tuple(cases()))
 def test_real_runbook_cli(group, index, question, label, now):
     assert cli(question, "--now", now) == asdict(consult.consult(question, now).final)
 
