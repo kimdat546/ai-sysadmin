@@ -164,7 +164,7 @@ python -m app.placement_priority --kind repo-job --repo public --sensitive no --
 # Mẫu giả ngoại tuyến
 python -m app.placement_priority '4 GiB RAM trong 30 phút nên chạy ở đâu?' --kind generic --repo none --sensitive no --internal-network no --file fixtures/machine-capacity-v1.example.json --replay-at 1800000000 --text
 
-# Opt-in trên Mac, với URL chính chủ đã kiểm tra; đường mới chỉ kiểm bằng MCP giả
+# Opt-in trên Mac, với URL chính chủ đã kiểm tra; đã đọc thật thành công ngày 23/12/2026
 python -m app.placement_priority '4 GB RAM trong 30 phút nên chạy ở đâu?' --kind repo-job --repo public --sensitive no --internal-network no --mcp-url "$OWNER_VERIFIED_MCP_URL" --allow-network --text
 ```
 

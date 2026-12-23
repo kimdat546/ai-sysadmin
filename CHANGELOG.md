@@ -243,3 +243,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 23/12 ICT · SYS-023 trả lời rõ phần tiền thuê khi có ứng viên trong ba máy có sẵn (PR #7), tách khỏi `cost` và `quota` của MCP. Ghi nhận thứ tự nơi chạy chủ chọn: Cloudflare free, GitHub Actions, VPS, ThinkPad và Mac.
 
 - 23/12 ICT · Thêm `app.placement_priority` chọn nơi chạy cho việc tối đa 60 phút theo thứ tự chủ chọn, bổ sung Docker Sandbox cloud cùng hạng Cloudflare (PR #8). Việc có dữ liệu riêng, secret hoặc cần mạng nội bộ bỏ qua cả ba dịch vụ cloud.
+
+- 23/12 ICT · `app.placement_priority` nhận câu hỏi tiếng Việt và đọc số liệu máy qua MCP chỉ đọc (PR #9). Thiếu thông tin hoặc trên 60 phút thì không gọi mạng. MCP lỗi thì vẫn tư vấn phần cloud, ba máy ghi chưa rõ.
