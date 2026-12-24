@@ -1,9 +1,10 @@
-"""Single boundary for the *assumed* v0.57.0 response schema.
+"""Bounded v0.57.0 response parsing.
 
-These field mappings are fixture contracts, not observations from a real CLI.
-Until the owner verifies them, the production entry point stays locked.
+Required fields follow the owner's read-only stopped-sandbox observation.
+The running-state and expiry behavior still needs live verification.
 """
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import json
 import re
 
@@ -12,8 +13,8 @@ from app.json_input import strict_json
 MAX_OUTPUT = 64 * 1024
 SID = re.compile(r"sbx_[A-Za-z0-9_]{1,64}\Z")
 NAME = re.compile(r"sys019-[0-9a-f]{32}\Z")
-SIZES = {"micro", "small", "medium", "large", "xl"}
 STATES = {"starting", "running", "stopping", "stopped"}
+UTC_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|\+00:00)\Z")
 
 
 class Uncertain(ValueError):
@@ -38,13 +39,19 @@ def _object(raw, keys):
         data = json.loads(strict_json(raw, max_bytes=MAX_OUTPUT))
     except (ValueError, TypeError, OverflowError, RecursionError):
         raise Uncertain() from None
-    if type(data) is not dict or set(data) != set(keys):
+    if type(data) is not dict or not set(keys) <= data.keys():
         raise Uncertain()
     return data
 
 
-def _seconds(value):
-    if type(value) is not int or not 0 <= value <= 3600:
+def _integer(value):
+    if type(value) is not int or not 0 < value <= 2**31-1:
+        raise Uncertain()
+    return value
+
+
+def _boolean(value):
+    if type(value) is not bool:
         raise Uncertain()
     return value
 
@@ -60,41 +67,57 @@ class Inspection:
     id: str
     name: str
     state: str
-    size: str
-    platform: str
-    image_ref: str
-    network_default: str
-    allowed_network: tuple[str, ...]
+    agent: str
+    cpus: int
+    memory_mib: int
+    on_timeout: str
+    ttl_paused: bool
 
 
 def inspect(raw, *, expected):
-    d = _object(raw, ("id", "name", "state", "type", "platform", "image_ref", "network_default", "allowed_network"))
+    d = _object(raw, ("id", "name", "state", "agent", "cpus", "memory_mib", "on_timeout", "ttl_paused"))
     sid = sandbox_id(d["id"])
     name = d["name"]
     if type(name) is not str or not NAME.fullmatch(name) or expected not in (sid, name):
         raise Uncertain()
-    if type(d["image_ref"]) is not str:
+    if type(d["agent"]) is not str or not d["agent"]:
         raise Uncertain()
-    destinations = d["allowed_network"]
-    if type(destinations) is not list or any(type(x) is not str for x in destinations) or len(set(destinations)) != len(destinations):
-        raise Uncertain()
-    return Inspection(sid, name, _enum(d["state"], STATES), _enum(d["type"], SIZES),
-                      _enum(d["platform"], {"linux/amd64", "linux/arm64"}), d["image_ref"],
-                      _enum(d["network_default"], {"deny", "allow"}), tuple(destinations))
+    return Inspection(sid, name, _enum(d["state"], STATES), d["agent"],
+                      _integer(d["cpus"]), _integer(d["memory_mib"]),
+                      _enum(d["on_timeout"], {"stop", "restart", "delete"}), _boolean(d["ttl_paused"]))
+
+
+@dataclass(frozen=True)
+class Lifetime:
+    stopped: bool
+    paused: bool
+    expires_at: datetime | None
 
 
 def ttl(raw, *, expected):
-    d = _object(raw, ("id", "ttl_seconds", "remaining_seconds", "on_timeout"))
+    d = _object(raw, ("id", "stopped", "ttl_paused", "expires_at"))
     if sandbox_id(d["id"]) != expected:
         raise Uncertain()
-    seconds = _seconds(d["ttl_seconds"])
-    remaining = _seconds(d["remaining_seconds"])
-    if remaining > seconds:
+    stopped = _boolean(d["stopped"])
+    paused = _boolean(d["ttl_paused"])
+    expires = d["expires_at"]
+    if expires == "" and (stopped or paused):
+        return Lifetime(stopped, paused, None)
+    if type(expires) is not str or not UTC_TIMESTAMP.fullmatch(expires):
         raise Uncertain()
-    return seconds, remaining, _enum(d["on_timeout"], {"stop", "restart", "delete"})
+    try:
+        expires_at = datetime.fromisoformat(expires)
+    except ValueError:
+        raise Uncertain() from None
+    return Lifetime(stopped, paused, expires_at)
 
 
-def stop(raw, *, expected):
-    d = _object(raw, ("id", "accepted"))
-    if sandbox_id(d["id"]) != expected or d["accepted"] is not True:
+def remaining_seconds(lifetime, duration, *, now=None):
+    """max_remaining_seconds controls extension, NOT the current expiry."""
+    if lifetime.stopped or lifetime.paused or lifetime.expires_at is None:
         raise Uncertain()
+    now = datetime.now(timezone.utc) if now is None else now
+    remaining = (lifetime.expires_at - now).total_seconds()
+    if not 0 < remaining <= duration + 60:
+        raise Uncertain()
+    return int(remaining)

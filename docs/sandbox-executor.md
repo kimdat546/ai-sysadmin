@@ -104,16 +104,21 @@ CA, wheel tương ứng và không tiêm secret.
 Bộ lệnh dưới đây mô tả argv của adapter, **không chạy các lệnh này trong PR
 bước 2**. Đường dẫn binary đã resolve tuyệt đối, pin version chính xác.
 Tất cả lần gọi dùng subprocess không shell, stdin DEVNULL, `--no-input`,
-`cwd` và HOME riêng 0700, chỉ thêm PATH cố định, LANG/LC_ALL=C; không sao chép
-env của host, không truyền `-e`, `--env-file`, mount, token, proxy hoặc thư mục
-làm việc host vào guest. Nếu CLI cần thông tin xác thực ở môi trường khác thì
-chưa hỗ trợ; không tự tìm token.
+HOME của chủ truyền **tường minh**, đường dẫn tuyệt đối đã resolve, chủ hiện tại
+sở hữu, group/other không được ghi (ví dụ 0755 hoặc 0700). HOME dùng làm cwd
+cục bộ của CLI, không mount vào guest. Chủ đã thử đọc sandbox stopped: HOME
+trống báo chưa login, HOME thực cùng env tối thiểu đọc được. Không tự lấy HOME
+từ env. Chỉ đặt HOME, PATH cố định, LANG/LC_ALL=C; macOS có thể tự thêm
+`__CF_USER_TEXT_ENCODING`. Không sao chép env host, không truyền `-e`,
+`--env-file`, mount, token, proxy hay thư mục host vào guest. Chưa kiểm chứng
+việc không tiêm credential vào sandbox tạo mới.
 
 ```text
 <SBX_ABS> --no-input version
 <SBX_ABS> --no-input --cloud create --name sys019-<INTENT> --type <SIZE> --ttl <MINUTES>m --on-timeout stop --platform linux/amd64 --image-ref docker.io/library/python@sha256:639364d4a5f8ea3f1385367ce81264561e3c007813f5a4f637a5ff6387341571 --no-progress --allow-network github.com:443 --allow-network pypi.org:443 --allow-network files.pythonhosted.org:443 shell
 <SBX_ABS> --no-input --cloud inspect sys019-<INTENT> --format json
 <SBX_ABS> --no-input --cloud ttl <ID> --format json
+<SBX_ABS> --no-input --cloud exec --workdir /tmp <ID> python -c "import platform,sys; print(f'{sys.version_info.major}.{sys.version_info.minor}/{platform.machine()}')"
 <SBX_ABS> --no-input --cloud exec --workdir /tmp <ID> git init /tmp/sys019-repo
 <SBX_ABS> --no-input --cloud exec --workdir /tmp/sys019-repo <ID> git -c credential.helper= fetch --depth=1 --no-tags https://github.com/kimdat546/ai-sysadmin.git <SHA40>
 <SBX_ABS> --no-input --cloud exec --workdir /tmp/sys019-repo <ID> git checkout --detach FETCH_HEAD
@@ -130,41 +135,55 @@ restart. Sau khi xác định ID thì dùng ID; chỉ tra đúng **tên sinh ng�
 intent bền** để tìm biên nhận khi chưa có ID. Nếu create trả lỗi/mất reply thì
 chỉ tìm biên nhận và dừng, **không chạy việc**; tên sai, ID mâu thuẫn, không có
 biên nhận thì giữ chỗ. Không coi lỗi not found là đã stopped. Mỗi exec phải
-thấy running và TTL cấu hình đúng, còn hơn 15 giây. Hạn subprocess exec
-không vượt TTL còn lại trừ 15 giây an toàn; readback size, image, platform,
-chính sách mạng đúng. Việc run thành công chỉ khi SHA đã fetch khớp đủ 40 ký tự,
-cài dependencies hash-locked thành công và pytest trả 0. Mã 125/127 là lỗi
-driver/thiếu lệnh, không phải kết quả test.
+thấy running, agent shell, cpus/memory_mib khớp cỡ máy, on_timeout stop,
+TTL không pause và expires_at còn hơn 15 giây. Thời gian còn lại tính bằng
+expires_at trừ giờ UTC, không dùng max_remaining_seconds (trần gia hạn).
+Expiry rỗng, sai dạng, đã qua hoặc xa hơn thời lượng plan + 60 giây đều không
+chạy việc; chuyển dừng và xác minh. Hạn subprocess exec không vượt TTL còn
+lại trừ 15 giây và phần thời gian plan còn lại trừ 16 giây dành cleanup.
+Kiểm bằng lệnh cố định guest trả đúng `3.13/x86_64` trước khi tải repo; không
+đòi trường digest/platform không có trong inspect. Pin image nằm trong
+argv create; kiểm Python/kiến trúc không phải bằng chứng image digest thực tế.
+Việc run thành công chỉ khi SHA đã fetch khớp đủ 40 ký tự, cài dependencies
+hash-locked thành công và pytest trả 0. Mã 125/127 là lỗi driver/thiếu lệnh,
+không phải kết quả test.
 
-**Mạng là gate chưa kiểm:** chỉ xin ba hostname HTTPS trên. Tài liệu
-[Cloud network policy](https://docs.docker.com/sandboxes-cli/cloud/network-policy/)
-nêu deny ưu tiên hơn allow và còn có luật account/kit. Các flag allow không
-tự chứng minh default deny, nên không tự thêm wildcard deny hay đổi policy tài
-khoản. Fixture inspect bắt buộc có bằng chứng giả default deny và allowlist
-khớp chính xác. Trước PR mở chạy thật, chủ phải kiểm policy hiệu lực (cả
-kết nối cho phép và kết nối ngoài danh sách bị chặn), chứng minh không tự
-chuyển tiếp thông tin host, không auto-resume trong khoảng race giữa inspect
-và exec, và TTL stop vẫn hoạt động. Chưa có lệnh xem credit còn lại trong bản
---help chủ đã xem; giữ ngân sách do chủ khai báo, không giả định credit.
+**Mạng: tài khoản của chủ đang allow-all (đọc trên Mac, không đổi policy).**
+Giữ nguyên ba cờ allow hostname HTTPS phục vụ repo công khai và PyPI.
+Tài liệu [Cloud network policy](https://docs.docker.com/sandboxes-cli/cloud/network-policy/)
+nêu các luật account/kit và thứ tự ưu tiên deny; flag allow **không phải**
+allowlist đóng khi account allow-all. Chủ đã chấp nhận phạm vi này chỉ cho job
+test repo công khai, không đưa secret/dữ liệu riêng. Plan ghi rõ
+`network_policy: "account-allow-all"`; không giả định hay kiểm một trường
+default-deny trong inspect. Chủ thấy policy của sandbox chỉ đọc khi running;
+chưa kiểm policy tạo mới hoặc credential tự tiêm. Không đổi account,
+không thêm wildcard deny. Trước mở live phải kiểm việc không tự chuyển tiếp
+credential host, không auto-resume trong khoảng race giữa inspect và exec,
+và TTL stop vẫn hoạt động. Chưa có lệnh xem credit còn lại trong bản --help
+chủ đã xem; giữ ngân sách do chủ khai báo, không giả định credit.
 
 ### Biên phiên bản/JSON và timeout
 
-Không suy trường từ JSON thật: hiện chỉ có các schema giả tập trung trong
-`sandbox_sbx_json.py`, tất cả là **giả định phải đối chiếu với mẫu thật đã
-làm sạch** trước khi mở. Từ chối thiếu/thừa trường, trùng khóa, sai kiểu,
-state ngoài tập cho phép, id hoặc tên không khớp, số không hữu hạn, quá 64 KiB.
+Chủ đã đọc trên Mac với v0.57.0 một sandbox **đang stopped**, không tạo,
+khởi động hay tiêu credit. Các trường parser cần lấy từ mẫu đó; thông tin
+tài khoản/tên/ID thật không lưu. Mẫu running, expires_at khác rỗng, create
+output và stop JSON **chưa quan sát**, fixture phần này vẫn là giả định.
+Tập trung một parser trong `sandbox_sbx_json.py`: từ chối thiếu trường cần
+thiết, trùng khóa, sai kiểu, state ngoài tập cho phép, ID hoặc tên không
+khớp, số không hữu hạn, quá 64 KiB; bỏ qua trường thêm chưa dùng.
 
-| Lệnh | Giả định đang kiểm bằng fixture |
+| Lệnh | Dữ liệu đã quan sát / cách xử lý |
 |---|---|
-| version | stdout đúng `v0.57.0` hoặc `sbx v0.57.0` |
-| create | stdout chỉ một ID `sbx_…`, không JSON |
-| inspect | `id,name,state,type,platform,image_ref,network_default,allowed_network`; state starting/running/stopping/stopped; policy default deny + allowlist chính xác |
-| ttl | `id,ttl_seconds,remaining_seconds,on_timeout`; nguyên 0–3600, remaining ≤ configured; đúng duration và stop để chạy |
-| stop | `id,accepted`; accepted boolean true chỉ là đã nhận yêu cầu; vẫn phải inspect đúng ID, name và stopped |
+| version | Chủ đọc dạng đầy đủ `sbx version v0.57.0 <40 hex> (build <số>.<số>)`; regex khớp trọn dòng, từ chối bản khác. |
+| create | Chưa biết stdout. Bỏ nội dung; chỉ dựa mã thoát rồi inspect đúng tên từ intent để lấy ID. Lỗi tạo chỉ tìm biên nhận để dừng, không run. |
+| inspect | Stopped có `id,name,agent,state,image,cpus,memory_mib,on_timeout,auto_resume,age,created_at,ttl_paused`. Chỉ dùng identity, state/agent, cpus,memory_mib,on_timeout,ttl_paused; không suy digest/platform/mạng từ trường không có. Tên vắng exit 1; không coi vắng là đã dừng. |
+| ttl | Stopped: `id,stopped=true,ttl_paused=true,expires_at="",max_remaining_seconds=0`. Giả định running có expires_at RFC3339 UTC, stopped/paused false; tính chênh lệch UTC và kiểm theo plan. |
+| stop | Chưa biết JSON. Mã thoát 0 chỉ báo lệnh thành công; không parse stdout. Chỉ inspect đúng ID, name và stopped mới là bằng chứng. |
 
 Lỗi stop/readback không tự nhả tiền. Timeout cho mỗi control call ≤5 giây,
-create/exec ≤120 giây; watchdog cũ giới hạn tổng lượt theo plan, dành 16 giây
-cho dừng. Đọc đồng thời stdout và stderr, **cộng chung** tối đa 64 KiB cho
+create và exec chuẩn bị ≤120 giây; riêng pytest có thể sử dụng phần thời
+gian đã duyệt còn lại trừ cleanup 16 giây (và không vượt TTL − 15 giây).
+Watchdog cũ vẫn giới hạn tổng lượt theo plan. Đọc đồng thời stdout và stderr, **cộng chung** tối đa 64 KiB cho
 mỗi subprocess và toàn bộ chuỗi workload exec. Không giữ raw output trong sổ
 hay trả ra lỗi/log. Tạo process group mới, kill cả group và chờ thu hồi khi
 timeout, Ctrl-C, quá output hoặc thoát. Test bằng fake executable treo và tạo
@@ -177,7 +196,9 @@ bao giờ lấy kill CLI làm bằng chứng sandbox cloud đã dừng.
 
 `--mode fixture` mặc định giữ nguyên API và file ledger v1. `--mode real`
 có plan version 2, driver `sbx-real-locked`, pin sbx version, platform,
-image digest, network allowlist, on_timeout và các trường cũ trong hash.
+image digest, ba hostname yêu cầu, policy account-allow-all, on_timeout và
+các trường cũ trong hash. Plan real tạo trước thay đổi này phải lập/duyệt
+lại vì digest và ý nghĩa mạng khác; chưa có lượt real nào thực thi.
 Tách DB `sandbox-real-v2.sqlite` và khóa `real-workers.lock` riêng; không dùng
 plan/approval/budget fixture cho real. Có thể lập plan và duyệt trên sổ real,
 nhưng chưa có lệnh nào gọi sbx thật: real run và reconcile đều từ chối trước
@@ -204,8 +225,8 @@ biên nhận provider. Nếu vượt cap thì lỗi 8, vẫn ghi đủ chi phí;
 ngân sách. Một người có quyền sửa sổ cục bộ vẫn là chủ đáng tin của hệ thống,
 không phải cơ chế xác thực độc lập.
 
-Kiểm chứng trên Mac trước PR tiếp theo: confirm version display, ID text của
-create, đầy đủ JSON inspect/ttl/stop và tài nguyên/timeout thực tế, cả việc
-tra chính xác tên sau mất reply; các đặc tính account/template/network/secret
-và mức trần thời gian/chi phí khi stop chậm. Chưa tạo sandbox, chưa gọi Docker
-CLI thật, chưa chạy Linux image, chưa xác minh trạng thái từ Docker.
+Cần kiểm trên Mac sau này với quyền riêng: running inspect/TTL, expires_at,
+tài nguyên/timeout thực tế, tra tên sau mất reply, guest Python/kiến trúc,
+template/Image/credential, stop chậm và trần thời gian/chi phí. Trong PR này
+chỉ chủ đã đọc sandbox stopped; người làm PR không gọi sbx thật, không tạo
+sandbox, không chạy Linux image và không phát sinh chi phí. Real CLI vẫn khóa.

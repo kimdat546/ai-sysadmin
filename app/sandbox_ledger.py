@@ -60,7 +60,8 @@ def make_plan(job, commit, ram_mb, minutes, cap, expires_at, *, nonce=None, mode
                 nonce=uuid4().hex if nonce is None else nonce)
     if mode == "real":
         plan.update(version=2, driver="sbx-real-locked", sbx_version=SBX_VERSION,
-                    image_ref=IMAGE_REF, platform=PLATFORM, network=list(NETWORK), on_timeout="stop")
+                    image_ref=IMAGE_REF, platform=PLATFORM, network=list(NETWORK),
+                    network_policy="account-allow-all", on_timeout="stop")
     return plan
 
 

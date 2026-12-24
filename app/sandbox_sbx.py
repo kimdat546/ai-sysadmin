@@ -1,11 +1,12 @@
 """Unwired sbx v0.57.0 adapter. Tests invoke only a synthetic executable.
 
-No production CLI path instantiates this class. Verify the assumed response
-schemas, provider isolation and lifecycle semantics before any live wiring.
+No production CLI path instantiates this class. Stopped response fields are owner-observed; running schemas and lifecycle
+semantics require verification before live wiring.
 """
 from collections.abc import Callable
 from pathlib import Path
 import os
+import re
 import selectors
 import signal
 import stat
@@ -13,6 +14,7 @@ import subprocess
 import time
 
 from app import sandbox_sbx_json as wire
+from app.placement_priority import DOCKER_SIZES
 from app.sandbox_driver import COMMAND, REPO, Receipt, Spec
 
 SBX_VERSION = "v0.57.0"
@@ -22,6 +24,11 @@ PLATFORM = "linux/amd64"
 NETWORK = ("github.com:443", "pypi.org:443", "files.pythonhosted.org:443")
 WORKDIR = "/tmp/sys019-repo"
 TTL_GUARD_SECONDS = 15
+CLEANUP_RESERVE_SECONDS = 16
+SIZES = {name: (cpus, gib * 1024) for name, cpus, gib in DOCKER_SIZES}
+VERSION_LINE = re.compile(rb"sbx version " + re.escape(SBX_VERSION.encode("ascii"))
+                          + rb" [0-9a-fA-F]{40} \(build [0-9]+\.[0-9]+\)(?:\r?\n)?")
+GUEST_CHECK = "import platform,sys; print(f'{sys.version_info.major}.{sys.version_info.minor}/{platform.machine()}')"
 
 
 class DriverFailure(OSError):
@@ -43,26 +50,25 @@ def _kill(proc):
 
 
 class SbxDriver:
-    def __init__(self, binary: Path, private_home: Path, *, control_seconds=5, command_seconds=120):
+    def __init__(self, binary: Path, owner_home: Path, *, control_seconds=5, command_seconds=120):
         binary = Path(binary)
-        private_home = Path(private_home)
+        owner_home = Path(owner_home)
         if not binary.is_absolute() or binary.resolve() != binary or not binary.is_file():
             raise DriverFailure("absolute_sbx_binary_required")
-        if not private_home.is_absolute() or private_home.resolve() != private_home:
-            raise DriverFailure("private_home_required")
-        st = private_home.stat()
-        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
-            raise DriverFailure("private_home_required")
+        if not owner_home.is_absolute() or owner_home.resolve() != owner_home:
+            raise DriverFailure("owner_home_required")
+        st = owner_home.stat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
+            raise DriverFailure("owner_home_required")
         if not (0 < control_seconds <= 5 and 0 < command_seconds <= 120):
             raise DriverFailure("invalid_timeout")
         self.binary = str(binary)
-        self.home = str(private_home)
-        # Dedicated local config dir; never use os.environ or the user's HOME.
+        self.home = str(owner_home)
+        # Explicit owner HOME for local CLI authentication; never copy host env.
         self.env = dict(HOME=self.home, PATH="/usr/bin:/bin", LANG="C", LC_ALL="C")
         self.control_seconds = control_seconds
         self.command_seconds = command_seconds
         self.checked = False
-        self.conflicting_intents = set()
         self.known = {}
         self.ready = {}
 
@@ -131,14 +137,20 @@ class SbxDriver:
     def _version(self):
         if not self.checked:
             code, raw = self._raw(["version"], seconds=self.control_seconds)
-            # Assumption: one of these exact displays; don't scan substrings.
-            if code or raw.strip() not in (b"v0.57.0", b"sbx v0.57.0"):
+            # Exact owner-observed version display, not a substring match.
+            if code or not VERSION_LINE.fullmatch(raw):
                 raise DriverFailure("sbx_version_mismatch")
             self.checked = True
 
-    def _call(self, args, *, work=False, output=None, ttl_remaining=None):
+    def _call(self, args, *, work=False, output=None, ttl_remaining=None, deadline=None, final=False):
         self._version()
         seconds = self.command_seconds if work else self.control_seconds
+        if final:
+            if deadline is None or ttl_remaining is None:
+                raise DriverFailure("sbx_deadline_required")
+            seconds = deadline - time.monotonic()
+        elif deadline is not None:
+            seconds = min(seconds, deadline - time.monotonic())
         if ttl_remaining is not None:
             seconds = min(seconds, ttl_remaining - TTL_GUARD_SECONDS)
         if seconds <= 0:
@@ -157,36 +169,37 @@ class SbxDriver:
 
     def create(self, intent, size, ttl_seconds, *, on_timeout):
         name = wire.name_for(intent)
-        if size not in wire.SIZES or type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 3600 or ttl_seconds % 60 or on_timeout != "stop":
+        if size not in SIZES or type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 3600 or ttl_seconds % 60 or on_timeout != "stop":
             raise DriverFailure("sbx_create_limits")
+        deadline = time.monotonic() + ttl_seconds - CLEANUP_RESERVE_SECONDS
         args = ["create", "--name", name, "--type", size, "--ttl", f"{ttl_seconds // 60}m",
                 "--on-timeout", "stop", "--platform", PLATFORM, "--image-ref", IMAGE_REF, "--no-progress"]
         for host in NETWORK:
             args.extend(("--allow-network", host))
-        # Account deny-all plus precisely these exceptions is a separate live gate.
-        # The CLI does not document an enforceable per-create default-deny override.
-        code, raw = self._call([*args, "shell"], work=True)
+        # Owner observed allow-all at account level; exceptions are not isolation.
+        code, _ = self._call([*args, "shell"], work=True, deadline=deadline)
         if code:
             raise DriverFailure("sbx_create_unconfirmed")
-        # Only a standalone ID is accepted; a changed display is a lost receipt.
-        target = wire.sandbox_id(raw.decode("ascii", errors="replace").strip())
+        # Output format is unverified. Discover by the exact nonce name only.
         i = self._inspect(name)
-        if i.id != target:
-            self.conflicting_intents.add(intent)
-            raise wire.Uncertain()
-        # After discovery, all CLI operations use the exact recorded ID.
-        self.known[intent] = i.id
-        configured, remaining, action = self._ttl(target)
-        if (i.state != "running" or i.size != size or i.platform != PLATFORM or i.image_ref != IMAGE_REF
-                or configured != ttl_seconds or remaining <= TTL_GUARD_SECONDS or action != "stop"
-                or not self._network_ok(i)):
-            raise DriverFailure("sbx_configuration_unverified")
-        self.ready[target] = (name, size, ttl_seconds)
+        target = i.id
+        self.known[intent] = target
+        self._check_running(i, name, size)
+        remaining = self._remaining(target, ttl_seconds)
+        if remaining <= TTL_GUARD_SECONDS:
+            raise DriverFailure("sbx_expiring")
+        self.ready[target] = (name, size, ttl_seconds, deadline)
         return self._result(i)
 
     @staticmethod
-    def _network_ok(i):
-        return i.network_default == "deny" and set(i.allowed_network) == set(NETWORK)
+    def _check_running(i, name, size):
+        if (i.name != name or i.state != "running" or i.agent != "shell"
+                or (i.cpus, i.memory_mib) != SIZES[size]
+                or i.on_timeout != "stop" or i.ttl_paused):
+            raise DriverFailure("sbx_configuration_unverified")
+
+    def _remaining(self, sid, duration):
+        return wire.remaining_seconds(self._ttl(sid), duration)
 
     def _ttl(self, sid):
         code, raw = self._call(["ttl", wire.sandbox_id(sid), "--format", "json"])
@@ -195,8 +208,6 @@ class SbxDriver:
         return wire.ttl(raw, expected=sid)
 
     def receipt(self, intent):
-        if intent in self.conflicting_intents:
-            return None
         try:
             name = wire.name_for(intent)
             i = self._inspect(self.known.get(intent, name))
@@ -215,10 +226,10 @@ class SbxDriver:
 
     def stop(self, sandbox_id):
         sid = wire.sandbox_id(sandbox_id)
-        code, raw = self._call(["stop", sid, "--format", "json"])
+        code, _ = self._call(["stop", sid, "--format", "json"])
         if code:
             raise DriverFailure("sbx_stop_unconfirmed")
-        wire.stop(raw, expected=sid)  # acceptance != provider stopped
+        # Stop stdout schema unverified. Exact inspect readback settles, not ack.
 
     def run(self, sandbox_id, spec, output):
         sid = wire.sandbox_id(sandbox_id)
@@ -227,7 +238,7 @@ class SbxDriver:
             raise DriverFailure("sbx_workload_not_allowed")
         if sid not in self.ready:
             raise DriverFailure("sbx_not_created_in_this_run")
-        name, size, duration = self.ready[sid]
+        name, size, duration, deadline = self.ready[sid]
         used = 0
         def count(buf):
             nonlocal used
@@ -239,20 +250,21 @@ class SbxDriver:
         def step(*args, inside=True, final=False):
             # exec can resume a stopped sandbox. Never knowingly exec one.
             i = self._inspect(sid)
-            if (i.name != name or i.size != size or i.state != "running"
-                    or i.image_ref != IMAGE_REF or i.platform != PLATFORM or not self._network_ok(i)):
-                raise DriverFailure("sbx_not_running_or_policy_changed")
-            ttl, remaining, action = self._ttl(sid)
-            if ttl != duration or remaining <= TTL_GUARD_SECONDS or action != "stop":
+            self._check_running(i, name, size)
+            remaining = self._remaining(sid, duration)
+            if remaining <= TTL_GUARD_SECONDS:
                 raise DriverFailure("sbx_expiring")
             code, raw = self._call(["exec", "--workdir", WORKDIR if inside else "/tmp", sid, *args],
-                                   work=True, output=count, ttl_remaining=remaining)
+                                   work=True, output=count, ttl_remaining=remaining, deadline=deadline, final=final)
             if code in (125, 127) or code != 0 and not final:
                 raise DriverFailure("sbx_exec_unavailable")
             return code, raw
 
         # Fixed argv only. No shell, URL from user, extra dependency sources, or
         # editable install/build dependencies. Lockfile includes all runtime/test deps.
+        _, guest = step("python", "-c", GUEST_CHECK, inside=False)
+        if guest.strip() != b"3.13/x86_64":
+            raise DriverFailure("sbx_guest_mismatch")
         step("git", "init", WORKDIR, inside=False)
         step("git", "-c", "credential.helper=", "fetch", "--depth=1", "--no-tags",
              "https://github.com/kimdat546/ai-sysadmin.git", spec.commit)
