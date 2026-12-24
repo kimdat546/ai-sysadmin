@@ -94,19 +94,27 @@ def _workers(w):
 DOCKER_SIZES = (("micro", 1, 2), ("small", 2, 4), ("medium", 4, 8), ("large", 8, 16), ("xl", 16, 32))
 
 
-def _required_bytes(w):
+def required_bytes(w):
     return mc.capacity_job(w.ram_bytes, w.minutes).required_mib * advisor.BYTES_PER_MIB
 
 
+def docker_credit_microusd(vcpus: int, seconds: int) -> int:
+    """Compute-only credit, integer micro-USD rounded up (not an invoice)."""
+    return -(-(70_000 * vcpus * seconds) // 3600)
+
+
+def docker_size(demand_bytes: int):
+    return next((s for s in DOCKER_SIZES if s[2] * 2**30 >= demand_bytes), None)
+
+
 def _docker(w):
-    demand = _required_bytes(w)
-    size = next((s for s in DOCKER_SIZES if s[2] * 2**30 >= demand), None)
+    demand = required_bytes(w)
+    size = docker_size(demand)
     if size is None:
         return _site(DOCKER, "unsuitable", "RAM kể cả dự phòng vượt cỡ lớn nhất (32 GiB)")
     name, cpus, gib = size
     seconds = 60 * w.minutes
-    # USD 0.07/vCPU-hour; integer arithmetic, round up to one microdollar.
-    micros = -(-(70_000 * cpus * seconds) // 3600)
+    micros = docker_credit_microusd(cpus, seconds)
     estimate = format(Decimal(micros) / 1_000_000, "f")
     why = f"{name} ({cpus} vCPU, {gib} GiB), ước dùng {estimate.replace('.', ',')} USD credit compute"
     if w.docker_credit_usd is None:
@@ -123,7 +131,7 @@ def _actions(w):
     if w.kind != "repo-job" or w.repo == "none":
         return _site(GH, "unsuitable", "không phải job phát triển phần mềm của chính repo")
     ram_gb = 16 if w.repo == "public" else 8
-    if _required_bytes(w) > ram_gb * 10**9:
+    if required_bytes(w) > ram_gb * 10**9:
         return _site(GH, "unsuitable", f"RAM kể cả dự phòng vượt {ram_gb} GB của runner Linux chuẩn")
     if w.repo == "public":
         return _site(GH, "suitable", "job của repo public vừa runner Linux chuẩn; compute không tính phí")
