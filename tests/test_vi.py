@@ -56,8 +56,16 @@ def test_missing_and_malformed_count():
     assert report["fields"]["tool"] == [0, 27]
 
 
-@pytest.mark.parametrize("raw", [b'{"v01":{},"v01":{}}', b'{"x":1}', b'[]', b'NaN',
-                                 b' '*1_000_000+b'{}', b'\xff'])
+# Pytest exports the case ID in PYTEST_CURRENT_TEST, which the CLI inherits.
+# Name the cases so the oversized stdin fixture never enters the environment.
+@pytest.mark.parametrize("raw", [
+    pytest.param(b'{"v01":{},"v01":{}}', id="duplicate-key"),
+    pytest.param(b'{"x":1}', id="unknown-id"),
+    pytest.param(b'[]', id="non-object"),
+    pytest.param(b'NaN', id="non-finite"),
+    pytest.param(b' ' * 1_000_000 + b'{}', id="oversized-stdin"),
+    pytest.param(b'\xff', id="invalid-utf8"),
+])
 def test_bad_batch(raw):
     assert cli("score", raw) == (2, {"error": "invalid_batch"})
 
