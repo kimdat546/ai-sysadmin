@@ -12,6 +12,7 @@ from hashlib import sha256
 
 from app import placement_priority as placement
 from app.sandbox_driver import REPO
+from app.sandbox_sbx import SBX_VERSION, IMAGE_REF, PLATFORM, NETWORK
 
 JOB = "repo-pytest"
 MAX_MICROS = 10**12
@@ -37,7 +38,7 @@ def fingerprint(plan):
     return sha256(canon(plan).encode()).hexdigest()
 
 
-def make_plan(job, commit, ram_mb, minutes, cap, expires_at, *, nonce=None):
+def make_plan(job, commit, ram_mb, minutes, cap, expires_at, *, nonce=None, mode="fixture"):
     if job != JOB or not exact_hex(commit, 40):
         raise Denied("job_or_commit_invalid")
     if not (positive(minutes, 60) and positive(ram_mb, 10**9) and
@@ -51,14 +52,23 @@ def make_plan(job, commit, ram_mb, minutes, cap, expires_at, *, nonce=None):
     cost = placement.docker_credit_microusd(vcpus, minutes * 60)
     if cost > cap:
         raise Denied("plan_credit_cap_exceeded")
-    return dict(version=1, driver="fixture-only", job=job, repository=REPO, commit=commit,
+    if mode not in ("fixture", "real"):
+        raise Denied("invalid_ledger_mode")
+    plan = dict(version=1, driver="fixture-only", job=job, repository=REPO, commit=commit,
                 ram_mb=ram_mb, size=name, vcpus=vcpus, max_minutes=minutes,
                 estimate_microusd=cost, cap_microusd=cap, expires_at=expires_at,
                 nonce=uuid4().hex if nonce is None else nonce)
+    if mode == "real":
+        plan.update(version=2, driver="sbx-real-locked", sbx_version=SBX_VERSION,
+                    image_ref=IMAGE_REF, platform=PLATFORM, network=list(NETWORK), on_timeout="stop")
+    return plan
 
 
 class Ledger:
-    def __init__(self, directory: Path, *, total=None):
+    def __init__(self, directory: Path, *, total=None, mode="fixture"):
+        if mode not in ("fixture", "real"):
+            raise Denied("invalid_ledger_mode")
+        self.mode = mode
         directory = Path(directory)
         if total is not None:
             if not positive(total, MAX_MICROS):
@@ -68,7 +78,7 @@ class Ledger:
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
             raise Denied("private_directory_required")
         self.directory = directory.resolve()
-        self.path = self.directory / "sandbox-fixture-v1.sqlite"
+        self.path = self.directory / ("sandbox-fixture-v1.sqlite" if mode == "fixture" else "sandbox-real-v2.sqlite")
         if total is not None:
             fd = os.open(self.path, os.O_RDWR | os.O_NOFOLLOW | os.O_CREAT, 0o600)
             os.close(fd)
@@ -91,6 +101,11 @@ class Ledger:
                         intent TEXT NOT NULL UNIQUE, sid TEXT UNIQUE, state TEXT NOT NULL,
                         outcome TEXT NOT NULL, started_ns INTEGER NOT NULL, hold INTEGER NOT NULL,
                         seconds INTEGER, actual INTEGER)""")
+                    if mode == "real":
+                        self.db.execute("""CREATE TABLE IF NOT EXISTS owner_attestations(
+                            hash TEXT PRIMARY KEY, intent TEXT NOT NULL, sid TEXT, prior TEXT NOT NULL,
+                            attested_at INTEGER NOT NULL, seconds INTEGER NOT NULL, cost INTEGER NOT NULL,
+                            source TEXT NOT NULL CHECK(source='owner-manual'))""")
         except BaseException:
             self.db.close()
             raise
@@ -113,7 +128,7 @@ class Ledger:
     def ownership_lock(self, *, recovery):
         # Same lock model as gateway._workers: allow concurrent jobs but never
         # let recovery stop an active owner. Kernel releases on process death.
-        fd = os.open(self.directory / "workers.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        fd = os.open(self.directory / ("workers.lock" if self.mode == "fixture" else "real-workers.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             st = os.fstat(fd)
             if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or
@@ -128,6 +143,8 @@ class Ledger:
             os.close(fd)
 
     def save(self, plan):
+        if plan.get("driver") != ("fixture-only" if self.mode == "fixture" else "sbx-real-locked"):
+            raise Denied("ledger_plan_mode_mismatch")
         h = fingerprint(plan)
         self.db.execute("INSERT INTO plans VALUES(?,?,'proposed')", (h, canon(plan)))
         return h
@@ -146,7 +163,7 @@ class Ledger:
             raise Denied("plan_digest_mismatch")
         try:
             expected = make_plan(p["job"], p["commit"], p["ram_mb"], p["max_minutes"],
-                                 p["cap_microusd"], p["expires_at"], nonce=p["nonce"])
+                                 p["cap_microusd"], p["expires_at"], nonce=p["nonce"], mode=self.mode)
         except (KeyError, ValueError, TypeError):
             raise Denied("plan_fields_mismatch") from None
         if canon(p) != canon(expected):
@@ -178,3 +195,21 @@ class Ledger:
 
     def run(self, h):
         return self.db.execute("SELECT * FROM runs WHERE hash=?", (h,)).fetchone()
+
+
+    def attest_stopped(self, h, seconds, *, confirm):
+        """Owner-only local attestation, not provider evidence; never invokes driver."""
+        if self.mode != "real" or confirm is not True or not positive(seconds, 31_536_000):
+            raise Denied("explicit_real_attestation_required")
+        with self.ownership_lock(recovery=True), self.atomic():
+            plan = self.read(h)
+            row = self.run(h)
+            if row is None or row["state"] not in ("unknown", "clock_unknown") or row["hold"] <= 0:
+                raise Denied("unknown_run_required")
+            cost = placement.docker_credit_microusd(plan["vcpus"], seconds)
+            self.db.execute("INSERT INTO owner_attestations VALUES(?,?,?,?,?,?,?,'owner-manual')",
+                            (h, row["intent"], row["sid"], row["state"], int(time.time()), seconds, cost))
+            outcome = "cap_overrun" if cost > row["hold"] else "owner_attested_stopped"
+            self.db.execute("""UPDATE runs SET state='owner_settled',outcome=?, hold=0,
+                               seconds=?,actual=? WHERE hash=?""", (outcome, seconds, cost, h))
+        return self.run(h)
