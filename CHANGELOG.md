@@ -249,3 +249,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 24/12 ICT · SYS-019 thêm sổ duyệt, sổ ngân sách và bộ chạy tác vụ trên driver giả (PR #10). Driver `sbx` thật vẫn khóa, không phát sinh chi phí.
 
 - 24/12 ICT · SYS-019 thêm driver `sbx` v0.57.0 chưa nối vào CLI, sổ thật tách khỏi sổ giả và lệnh chủ tự xác nhận sandbox đã dừng (PR #11). Test Ctrl-C chạy đúng cả khi pytest chạy nền.
+
+- 24/12 ICT · Đặt tên ngắn cho sáu ca `test_bad_batch` để cả bộ test chạy được trên Linux (PR #12). Dữ liệu và điều kiện kiểm giữ nguyên.
