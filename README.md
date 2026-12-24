@@ -179,3 +179,26 @@ python -m app.machine_capacity '4 GB trong 30 phút' --mcp-url "$OWNER_VERIFIED_
 ```
 
 Không cờ thì không truy cập mạng/Keychain. Chỉ POST JSON-RPC `tools/call get_machine_capacity {}` qua TLS tới URL chỉ định, không theo redirect, proxy, cookie hoặc session; chỉ hỗ trợ phản hồi JSON của Worker đã chốt, không phải client MCP đa dụng. Không dùng `--replay-at` khi đọc MCP. Cache riêng từng đích trong `.local/capacity-mcp` (thư mục 700, tệp 600, có khóa liên tiến trình), chỉ chứa phép chiếu đã kiểm và không lưu chuỗi lý do tự do. Mỗi lần đọc lại đều tính tuổi hiện tại. Không poll nền; tối thiểu 300 giây giữa hai lần thử tới một đích. Khi bị 429, ghi thời điểm chờ theo `Retry-After` (ít nhất 300 giây), trả “chưa lấy được dữ liệu”, không retry trong cùng lần gọi. Đã đo cục bộ khoảng 7.796 dòng D1 mỗi lần không cache; đây không phải báo giá. Giới hạn phản hồi 96 KiB và timeout vận chuyển 5 giây.
+
+### SYS-019: diễn tập chạy test repo bằng Docker Sandbox **giả**
+
+Không bật Docker, không gọi `sbx` hay mạng, không tiêu credit. Chỉ một việc là
+test repo này tại SHA đầy đủ. Các lệnh sau dùng **một sổ giả** trên Linux/macOS:
+
+```sh
+python -m app.sandbox_executor init --total-cap-microusd 300000
+python -m app.sandbox_executor plan --job repo-pytest --commit "$(git rev-parse HEAD)" \
+  --ram-mb 4000 --minutes 30 --cap-microusd 150000 --expires-in 600
+# Đọc plan. Chỉ khi đồng ý, dán SHA-256 đã in vào dòng nhập sau:
+read -r DIGEST
+python -m app.sandbox_executor approve --digest "$DIGEST"
+python -m app.sandbox_executor run --digest "$DIGEST" --fixture success
+python -m app.sandbox_executor pending
+# Chỉ khi có lượt dở dang: đối chiếu đúng digest; không chạy lại job.
+python -m app.sandbox_executor reconcile --digest "$DIGEST" --fixture success
+```
+
+Có thể dùng `--dir <THƯ_MỤC_0700>` trước tên lệnh để tách diễn tập. Thử
+`--fixture timeout` hoặc `unknown_state` với kế hoạch và lượt duyệt mới.
+Không truyền `--fixture` thì bị từ chối; đề xuất từ `placement_priority`
+không có quyền chạy. [Thiết kế, mã thoát, giới hạn và checklist Mac](docs/sandbox-executor.md).
