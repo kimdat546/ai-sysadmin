@@ -399,7 +399,12 @@ def test_owner_attestation_only_unknown_exact_digest(tmp_path,setup,capsys):
 def test_ctrl_c_during_pipe_drains_process_group(setup):
     home,_,factory,_=setup
     d=factory("hang-version",secs=5)
-    interrupt_after_ready(home,signal.SIGINT,d._version)
+    # Background shells start children with SIGINT ignored; restore Ctrl-C semantics.
+    old=signal.signal(signal.SIGINT,signal.default_int_handler)
+    try:
+        interrupt_after_ready(home,signal.SIGINT,d._version)
+    finally:
+        signal.signal(signal.SIGINT,old)
 
 
 def test_command_deadline_clamped_to_remaining_ttl(setup,monkeypatch):

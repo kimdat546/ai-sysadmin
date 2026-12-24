@@ -152,7 +152,7 @@ không phải kết quả test.
 Giữ nguyên ba cờ allow hostname HTTPS phục vụ repo công khai và PyPI.
 Tài liệu [Cloud network policy](https://docs.docker.com/sandboxes-cli/cloud/network-policy/)
 nêu các luật account/kit và thứ tự ưu tiên deny; flag allow **không phải**
-allowlist đóng khi account allow-all. Chủ đã chấp nhận phạm vi này chỉ cho job
+allowlist đóng khi account allow-all. Bên điều phối dự án chấp nhận phạm vi này chỉ cho job
 test repo công khai, không đưa secret/dữ liệu riêng. Plan ghi rõ
 `network_policy: "account-allow-all"`; không giả định hay kiểm một trường
 default-deny trong inspect. Chủ thấy policy của sandbox chỉ đọc khi running;
