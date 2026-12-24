@@ -1,4 +1,4 @@
-"""SYS-019: approved, budgeted runs of one allowlisted workload. Fixture only."""
+"""SYS-019: approved, budgeted workloads; live execution remains locked."""
 import argparse
 from contextlib import closing, contextmanager
 import json
@@ -12,12 +12,13 @@ import time
 from app.placement_priority import docker_credit_microusd
 from app.sandbox_driver import FakeDriver, LockedSbx, Receipt, Spec, SCENARIOS, Driver
 from app.sandbox_ledger import Denied, JOB, Ledger, make_plan
+from app.sandbox_sbx import SbxDriver, SbxOutputLimit
 
 OUTPUT_LIMIT = 64 * 1024
 CLEANUP_SECONDS = 5
 EXIT = {"success": 0, "job_failed": 1, "timeout": 124, "interrupted": 130,
         "output_limit": 5, "create_failed": 6, "driver_failed": 6, "cap_overrun": 8,
-        "stop_unconfirmed": 7, "clock_unconfirmed": 7}
+        "stop_unconfirmed": 7, "clock_unconfirmed": 7, "owner_attested_stopped": 0}
 SID = re.compile(r"sbx_[a-zA-Z0-9_]{1,64}\Z")
 
 
@@ -60,16 +61,21 @@ def remember(ledger, h, row, receipt):
     return receipt.sandbox_id
 
 
-def report(row):
-    code = (row["outcome"] if row["state"] == "settled" else
+def report(row, mode="fixture"):
+    code = (row["outcome"] if row["state"] in ("settled", "owner_settled") else
             "clock_unconfirmed" if row["state"] == "clock_unknown" else "stop_unconfirmed")
-    result = dict(mode="fixture", outcome=code, stop_confirmed=row["state"] in ("settled", "clock_unknown"),
+    result = dict(mode=mode, outcome=code, stop_confirmed=row["state"] in ("settled", "clock_unknown"),
                   held_microusd=row["hold"], elapsed_seconds=row["seconds"],
                   actual_estimate_microusd=row["actual"], exit_code=EXIT[code])
+    if row["state"] == "owner_settled":
+        result["settlement_source"] = "owner-manual"
+        result["stop_confirmed"] = False
+        result["owner_attested_stopped"] = True
     if code == "stop_unconfirmed":
         # This is a MANUAL hint, not a command executed by this module.
         result["manual_stop"] = ("sbx --cloud stop " + row["sid"] if row["sid"] else None)
-        result["manual_stop_note"] = "ID giả lập; không chạy lệnh này trên Mac."
+        if mode == "fixture":
+            result["manual_stop_note"] = "ID giả lập; không chạy lệnh này trên Mac."
         if not row["sid"]:
             result["action"] = "Chưa xác minh ID; đối chiếu biên nhận trước, không dừng theo tên."
     return result
@@ -78,8 +84,8 @@ def report(row):
 def finish(ledger, driver, h, plan, *, monotonic_start=None, checkpoint=lambda _: None):
     """Even a failed stop requires readback. Keep the full hold unless proved."""
     row = ledger.run(h)
-    if row["state"] == "settled":
-        return report(row)
+    if row["state"] in ("settled", "owner_settled"):
+        return report(row, ledger.mode)
     sid = row["sid"]
     if not sid:
         try:
@@ -88,7 +94,7 @@ def finish(ledger, driver, h, plan, *, monotonic_start=None, checkpoint=lambda _
             sid = remember(ledger, h, row, r)
         except (Exception, KeyboardInterrupt):
             ledger.db.execute("UPDATE runs SET state='unknown' WHERE hash=?", (h,))
-            return report(ledger.run(h))
+            return report(ledger.run(h), ledger.mode)
     ledger.db.execute("UPDATE runs SET state='stopping' WHERE hash=?", (h,))
     checkpoint("stopping")
     try:
@@ -108,12 +114,12 @@ def finish(ledger, driver, h, plan, *, monotonic_start=None, checkpoint=lambda _
         stopped = False
     if not stopped:
         ledger.db.execute("UPDATE runs SET state='unknown' WHERE hash=?", (h,))
-        return report(ledger.run(h))
+        return report(ledger.run(h), ledger.mode)
     checkpoint("verified")
     wall = time.time_ns() - row["started_ns"]
     if wall < 0 and monotonic_start is None:
         ledger.db.execute("UPDATE runs SET state='clock_unknown' WHERE hash=?", (h,))
-        return report(ledger.run(h))
+        return report(ledger.run(h), ledger.mode)
     elapsed_ns = max(wall, time.monotonic_ns() - monotonic_start if monotonic_start is not None else 0)
     seconds = (elapsed_ns + 999_999_999) // 1_000_000_000
     cost = docker_credit_microusd(plan["vcpus"], seconds)
@@ -121,12 +127,14 @@ def finish(ledger, driver, h, plan, *, monotonic_start=None, checkpoint=lambda _
     ledger.db.execute("UPDATE runs SET state='settled',hold=0,seconds=?,actual=?,outcome=? WHERE hash=?",
                       (seconds, cost, outcome, h))
     checkpoint("settled")
-    return report(ledger.run(h))
+    return report(ledger.run(h), ledger.mode)
 
 
 def execute(ledger: Ledger, driver: Driver, digest: str, *, checkpoint=lambda _: None):
     if isinstance(driver, LockedSbx):
         raise Denied("sbx_driver_locked")
+    if (ledger.mode == "real") != isinstance(driver, SbxDriver):
+        raise Denied("ledger_driver_mode_mismatch")
     with ledger.ownership_lock(recovery=False):
         # Fail closed before consuming approval if watchdog cannot be installed.
         with bounded(1):
@@ -166,7 +174,7 @@ def execute(ledger: Ledger, driver: Driver, digest: str, *, checkpoint=lambda _:
             outcome = "timeout"
         except KeyboardInterrupt:
             outcome = "interrupted"
-        except TooMuchOutput:
+        except (TooMuchOutput, SbxOutputLimit):
             outcome = "output_limit"
         except Exception:
             pass  # never render provider-supplied output, sandbox identifiers or secrets in errors
@@ -192,13 +200,15 @@ def execute(ledger: Ledger, driver: Driver, digest: str, *, checkpoint=lambda _:
                                 driver.inspect(sid)
                 except (Exception, KeyboardInterrupt):
                     pass
-                result = report(dict(row) | {"sid": sid, "state": "unknown"})
+                result = report(dict(row) | {"sid": sid, "state": "unknown"}, ledger.mode)
         return result
 
 
 def reconcile(ledger, driver, digest):
     if isinstance(driver, LockedSbx):
         raise Denied("sbx_driver_locked")
+    if (ledger.mode == "real") != isinstance(driver, SbxDriver):
+        raise Denied("ledger_driver_mode_mismatch")
     with ledger.ownership_lock(recovery=True):
         plan = ledger.read(digest)
         row = ledger.run(digest)
@@ -210,8 +220,13 @@ def reconcile(ledger, driver, digest):
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--dir", type=Path, default=Path(".local/sandbox-executor"))
+    p.add_argument("--mode", choices=("fixture","real"), default="fixture")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("pending")
+    attest = sub.add_parser("attest-stopped")
+    attest.add_argument("--digest", required=True)
+    attest.add_argument("--seconds", required=True, type=int)
+    attest.add_argument("--confirm-owner-stopped", action="store_true")
     sub.add_parser("init").add_argument("--total-cap-microusd", required=True, type=int)
     plan = sub.add_parser("plan")
     plan.add_argument("--job", choices=[JOB], required=True)
@@ -231,23 +246,26 @@ def parser():
 def main(argv=None):
     a = parser().parse_args(argv)
     try:
-        if a.command in ("run", "reconcile") and not a.fixture:
+        if a.command in ("run", "reconcile") and (a.mode == "real" or not a.fixture):
             raise Denied("sbx_driver_locked")
-        with closing(Ledger(a.dir, total=getattr(a, "total_cap_microusd", None))) as ledger:
+        with closing(Ledger(a.dir, total=getattr(a, "total_cap_microusd", None), mode=a.mode)) as ledger:
             if a.command == "init":
-                result = {"mode": "fixture", "total_cap_microusd": a.total_cap_microusd}
+                result = {"mode": a.mode, "total_cap_microusd": a.total_cap_microusd}
             elif a.command == "pending":
-                result = {"mode": "fixture", "pending": [dict(r) for r in ledger.db.execute(
-                    "SELECT hash AS digest,state,hold AS held_microusd FROM runs WHERE state!='settled' ORDER BY hash")]}
+                result = {"mode": a.mode, "pending": [dict(r) for r in ledger.db.execute(
+                    "SELECT hash AS digest,state,hold AS held_microusd FROM runs WHERE state NOT IN ('settled','owner_settled') ORDER BY hash")]}
+            elif a.command == "attest-stopped":
+                result = report(ledger.attest_stopped(a.digest, a.seconds,
+                                                      confirm=a.confirm_owner_stopped), a.mode)
             elif a.command == "plan":
                 if not 1 <= a.expires_in <= 3600:
                     raise Denied("invalid_approval_window")
                 plan = make_plan(a.job, a.commit, a.ram_mb, a.minutes, a.cap_microusd,
-                                 int(time.time()) + a.expires_in)
+                                 int(time.time()) + a.expires_in, mode=a.mode)
                 result = {"plan": plan, "digest": ledger.save(plan), "execution_authorized": False}
             elif a.command == "approve":
                 ledger.approve(a.digest)
-                result = {"mode": "fixture", "approval": "one_use", "digest": a.digest}
+                result = {"mode": a.mode, "approval": "one_use", "digest": a.digest}
             else:
                 with closing(FakeDriver(ledger.directory / "fake-provider.sqlite", a.fixture)) as driver:
                     fn = execute if a.command == "run" else reconcile

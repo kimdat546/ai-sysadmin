@@ -202,3 +202,17 @@ Có thể dùng `--dir <THƯ_MỤC_0700>` trước tên lệnh để tách diễ
 `--fixture timeout` hoặc `unknown_state` với kế hoạch và lượt duyệt mới.
 Không truyền `--fixture` thì bị từ chối; đề xuất từ `placement_priority`
 không có quyền chạy. [Thiết kế, mã thoát, giới hạn và checklist Mac](docs/sandbox-executor.md).
+
+
+**Bước 2: chuẩn bị driver sbx v0.57.0, vẫn khóa chạy thật.**
+Lệnh `--mode real init/plan/approve/pending` dùng một sổ riêng; plan ghim
+Python 3.13 manifest, platform, version CLI và ba hostname yêu cầu; policy
+tài khoản **allow-all**, không phải allowlist đóng. Chỉ test repo công khai. `--mode real
+run/reconcile` luôn từ chối, kể cả kèm `--fixture`. Test adapter chỉ dùng
+executable giả, có kiểm timeout, giới hạn output, stop theo ID, không truyền
+secret/env host (chỉ HOME của chủ được chỉ định tường minh cho login CLI). Khi chủ đã độc lập xác nhận sandbox không còn chạy, lệnh
+`--mode real attest-stopped --digest … --seconds … --confirm-owner-stopped`
+ghi chi phí ước tính và audit riêng; không coi đó là bằng chứng provider.
+Chủ đã đọc schema stopped và version v0.57.0; schema running/expiry, tạo/dừng
+và image shell chưa kiểm thật. Xem
+[argv đầy đủ và các gate Mac trước khi mở](docs/sandbox-executor.md#bước-2-driver-sbx-chưa-mở-24122026).
