@@ -253,3 +253,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 24/12 ICT · Đặt tên ngắn cho sáu ca `test_bad_batch` để cả bộ test chạy được trên Linux (PR #12). Dữ liệu và điều kiện kiểm giữ nguyên.
 
 - 25/12 ICT · SYS-020 rà bảo mật offline ([báo cáo](docs/sessions/2026-12-25-security-review.md)). Hạn đọc MCP áp cho cả header và chunk, CLI số liệu máy không in lại tham số sai, REST không chuyển hướng trước xác thực, tệp registry và lịch sử mới có quyền 0600, driver `sbx` thu hồi đúng tiến trình đã thoát trên macOS và từ chối tệp chạy mà người khác ghi được. V1.0 chưa đạt.
+
+- 25/12 ICT · Merge PR #13. Tra CVE qua OSV: lock macOS không có cảnh báo, lock Linux cần nâng `anyio`, `certifi`, `pytest`, `starlette`.
