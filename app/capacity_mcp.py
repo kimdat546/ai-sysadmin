@@ -6,6 +6,7 @@ tool name extracted from evidence, a model answer, a redirect or a response.
 import fcntl
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -17,6 +18,7 @@ import time
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from app.json_input import strict_json
@@ -79,6 +81,24 @@ def endpoint(url):
     raise Unavailable("invalid_https_mcp_url")
 
 
+class _DeadlineReader(io.RawIOBase):
+    """Apply one overall deadline to every receive, including headers and chunk sizes."""
+    def __init__(self, sock, remaining):
+        self._raw = sock.makefile("rb", buffering=0)
+        self._remaining = remaining
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        self._remaining()
+        return self._raw.readinto(buffer)
+
+    def close(self):
+        self._raw.close()
+        super().close()
+
+
 def _post(u, ident):
     # No redirect support, proxy or cookie jar; credentials go to exactly this TLS connection.
     end = time.monotonic() + TIMEOUT
@@ -95,6 +115,9 @@ def _post(u, ident):
                 raise TimeoutError()
             sock.settimeout(seconds)
         remaining()
+        # A socket timeout alone restarts on each byte of a slow status line or header.
+        reader = SimpleNamespace(makefile=lambda _: io.BufferedReader(_DeadlineReader(sock, remaining)))
+        con.response_class = lambda _, **kwargs: http.client.HTTPResponse(reader, **kwargs)
         with con.getresponse() as r:
             if r.status != 200:
                 return r.status, r.getheader("Retry-After"), b""

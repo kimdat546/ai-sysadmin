@@ -1,6 +1,7 @@
 """Offline registry; no network clients or host execution."""
 import argparse
 import json
+import os
 import re
 import sqlite3
 from contextlib import closing
@@ -80,6 +81,11 @@ def read_snapshot(path: Path, *, now=None):
     return snapshot.resources
 
 
+def create_private(path: Path):
+    """Create a missing database as 0600 before SQLite applies the umask. Keep existing modes."""
+    os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
+
+
 def _check_schema(conn, *, initialize=False):
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     objects = conn.execute("SELECT sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT 2").fetchall()
@@ -112,6 +118,7 @@ PAYLOAD_SELECT = "CASE WHEN typeof(payload) = 'text' AND length(CAST(payload AS 
 def import_snapshot(db: Path, snapshot: Path, *, now=None):
     resources = read_snapshot(snapshot, now=now)
     counts = {"inserted": 0, "updated": 0, "unchanged": 0}
+    create_private(db)
     with closing(sqlite3.connect(db)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         _check_schema(conn, initialize=True)

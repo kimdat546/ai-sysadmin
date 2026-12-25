@@ -25,7 +25,7 @@ def create_app(db: Path, *, read_token: str, context_path: Path | None = None) -
             raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
 
     api = FastAPI(title="AI-001 offline registry", docs_url=None, redoc_url=None,
-                  openapi_url=None, dependencies=[Depends(authorize)])
+                  openapi_url=None, redirect_slashes=False, dependencies=[Depends(authorize)])
 
     def safe(fn, *args):
         try:

@@ -46,6 +46,14 @@ def _kill(proc):
         os.killpg(proc.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+    except PermissionError:
+        # macOS reports EPERM when only an unreaped leader remains. Reap it, then
+        # require the group to be gone; any other refusal still propagates.
+        proc.wait(timeout=2)
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
     proc.wait(timeout=2)
 
 
@@ -55,6 +63,9 @@ class SbxDriver:
         owner_home = Path(owner_home)
         if not binary.is_absolute() or binary.resolve() != binary or not binary.is_file():
             raise DriverFailure("absolute_sbx_binary_required")
+        st = binary.stat()
+        if st.st_uid not in (0, os.getuid()) or st.st_mode & 0o022:
+            raise DriverFailure("trusted_sbx_binary_required")
         if not owner_home.is_absolute() or owner_home.resolve() != owner_home:
             raise DriverFailure("owner_home_required")
         st = owner_home.stat()
