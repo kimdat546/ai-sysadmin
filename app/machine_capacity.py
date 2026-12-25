@@ -1,5 +1,4 @@
 """Read-only advice from the INFRA-40 contract. No allocation or execution path."""
-import argparse
 import json
 import time
 from pathlib import Path
@@ -233,7 +232,7 @@ def advise(report, question, *, now):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser = advisor.AdvisorParser(allow_abbrev=False)
     parser.add_argument("question")
     sources = parser.add_mutually_exclusive_group(required=True)
     sources.add_argument("--file", type=Path)

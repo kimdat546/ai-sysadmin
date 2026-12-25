@@ -102,7 +102,8 @@ chủ kiểm sandbox shell có thực sự dùng được image này, workdir, p
 CA, wheel tương ứng và không tiêm secret.
 
 Bộ lệnh dưới đây mô tả argv của adapter, **không chạy các lệnh này trong PR
-bước 2**. Đường dẫn binary đã resolve tuyệt đối, pin version chính xác.
+bước 2**. Đường dẫn binary đã resolve tuyệt đối, thuộc root hoặc chủ hiện tại,
+group/other không được ghi, pin version chính xác.
 Tất cả lần gọi dùng subprocess không shell, stdin DEVNULL, `--no-input`,
 HOME của chủ truyền **tường minh**, đường dẫn tuyệt đối đã resolve, chủ hiện tại
 sở hữu, group/other không được ghi (ví dụ 0755 hoặc 0700). HOME dùng làm cwd

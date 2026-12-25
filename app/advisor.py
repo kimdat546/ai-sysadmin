@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.contracts import TELEMETRY_TTL, telemetry_freshness
 from app.json_input import strict_json
-from app.registry import Slug, UtcTimestamp, now_utc, MAX_BYTES
+from app.registry import Slug, UtcTimestamp, create_private, now_utc, MAX_BYTES
 
 BYTES_PER_MIB = 2**20
 RAM_UNIT_NOTE = "--ram-gb nhận GiB (1 GiB = 1024 MiB)"
@@ -264,6 +264,7 @@ def check_history(conn, *, create=False):
 
 def record_decision(db: Path, result):
     """Append only to a dedicated history, never to the resource registry."""
+    create_private(db)
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=rwc", uri=True)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         check_history(conn, create=True)
