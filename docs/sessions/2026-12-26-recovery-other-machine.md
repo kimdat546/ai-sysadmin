@@ -75,4 +75,48 @@ Kết quả đọc chuẩn hóa trước/sau và qua hai lần đổi mã: `b466
 
 **Thiếu trong hướng dẫn cũ:** có lock cho x86_64 nhưng ví dụ cài sạch minh họa lock macOS; release kit trong OPERATIONS là riêng cho ARM64. Đã thêm đường đi Linux dùng pip/venv cho người bắt đầu từ clone trống. Không phát hiện lỗi mã ứng dụng qua các bước đã chạy.
 
-**Chưa chứng minh:** hai máy vật lý độc lập, chuyển từ macOS/ARM, filesystem khác, bản backup thật, quyền tiếp quản writer, nguồn gốc hay độ mới độc lập của mốc. Hai venv dùng chung kernel, Python nền và wheelhouse; mốc và backup do cùng người dùng fixture tạo. Không thử mất máy đột ngột hoặc khôi phục dịch vụ live.
+**Giới hạn của lượt Linux→Linux:** chưa chứng minh hai máy vật lý độc lập, chuyển từ macOS/ARM, filesystem khác, bản backup thật, quyền tiếp quản writer, nguồn gốc hay độ mới độc lập của mốc. Xem lượt bổ sung từ Mac của chủ ở phần dưới. Hai venv dùng chung kernel, Python nền và wheelhouse; mốc và backup do cùng người dùng fixture tạo. Không thử mất máy đột ngột hoặc khôi phục dịch vụ live.
+
+## Bổ sung: fixture từ Mac thật sang Linux, cùng ngày 26/12/2026
+
+Sau khi PR #15 đã merge (`e38f58d30b65fc5f39aef1291288489e0b385524`), chủ dự án chạy `tests/rehearse_other_machine.py seed` trên **macOS ARM64, Python 3.12.13, lock macOS** và cung cấp bộ backup cùng mốc đọc từ máy đó. Thông tin môi trường nguồn do chủ báo; phía nhận kiểm trực tiếp trên một máy Linux khác. Lượt này không chạy lại seed để thay mốc nguồn.
+
+**Chuỗi lệnh ở đích:** clone mới từ GitHub, checkout chính xác `e38f58d`. Tải tệp từ nhánh tạm do chủ chỉ định, **không merge hoặc checkout nhánh fixture**. Ví dụ lệnh lấy tệp:
+
+```sh
+git fetch --no-tags origin fixture/mac-backup-20261226
+git show FETCH_HEAD:mac-backup.tar.xz > "$D/mac-backup.tar.xz"
+sha256sum "$D/mac-backup.tar.xz"
+```
+
+Tệp nhận (4.660 byte) có SHA-256 `a810cf6c0f8b8549f02a23a273bcbd7bddb27afcdbaaa5e91edb25b6b0e8760d`, khớp giá trị chủ cung cấp **trước khi giải nén**. Nhánh tạm sẽ do chủ xóa khi xong. Không lưu tar hay DB vào Git của PR này.
+
+Tar tạo trên Mac có thêm sáu tệp AppleDouble `._*` (metadata của thư mục, bốn DB và reference; header magic AppleDouble, mỗi tệp 163 byte). Không giải nén cả tar vào đích: kiểm tên không trùng, đúng danh sách đã biết, chỉ nhận directory `backup` và regular file không sparse, không symlink/hardlink. Chép nguyên byte từng payload theo allowlist `backup/{registry,decisions,drill,gateway}.sqlite` và `reference.json` vào `.local/sys020/` mới (quyền cục bộ riêng); bỏ sáu metadata, không áp UID/GID, mode hay xattr của bên tạo. Không loại bất kỳ tệp SQLite hoặc dữ liệu ứng dụng nào. SHA-256 của `reference.json`: `159b2b40083111bf770bd764680b1e61837135994ee1ad9cb437ed4649e3155f`, giữ nguyên đến cuối. So cả bốn file với `reference.json` ngay sau chép.
+
+Cài đích trên Debian 13 x86_64, glibc 2.41, CPython 3.13.5, SQLite 3.46.1: lặp bước tạo venv, cài lock Linux bằng pip `--require-hashes --only-binary=:all: --no-index` và đăng ký checkout riêng như ở trên (wheelhouse 20 wheel ghim hash đã tải ở lượt trước). Cài sạch mất 3,378 s, `pip check` trả “No broken requirements found”. Không dùng module từ venv A/B cũ. Chạy driver đã có trong commit gốc:
+
+```sh
+.venv/bin/python -IB tests/rehearse_other_machine.py restore
+.venv/bin/python -IB tests/rehearse_other_machine.py negative
+.venv/bin/python -IB tests/rehearse_other_machine.py read
+sha256sum .local/sys020/reference.json
+sha256sum .local/sys020/backup/*.sqlite .local/sys020/state/*.sqlite
+```
+
+| Bước | Kết quả thực tế |
+|---|---|
+| SHA của tar, reference, backup | PASS — khớp SHA chủ đưa và cả bốn hash trong mốc đọc từ Mac |
+| restore | PASS, 1,027 s — cùng schema, user_version, integrity, từng hàng, SHA của bốn bản đích và dữ liệu đọc so mốc Mac |
+| negative | PASS, 4,176 s — hỏng, thiếu tệp, sai version 99 (có tính lại hash), đích tồn tại đều từ chối; kiểm lại toàn bộ state tốt sau từng ca |
+| read | PASS, 1,091 s — đọc lại cùng mốc nguồn, DB và reference không đổi đến cuối |
+
+| DB | SHA-256 Mac backup = Linux backup = Linux restored | Bảng: số hàng |
+|---|---|---|
+| registry.sqlite | `eba34e92e8953f72538b618e3b5ca27184a7eb06d24d7ab88358fc5bd4a78191` | resources: 2 |
+| decisions.sqlite | `0a9a2664e20ebf7068280d4c27460e030f7136383d57461247c45530e90cf0f6` | decisions: 3; sqlite_sequence: 1 |
+| drill.sqlite | `511697555cc163d6b8af3928391f83ff5ad79f9802592308732b05393953af0e` | receipts: 1; audit: 1 |
+| gateway.sqlite | `81020013d780a9a5bb7717c723a21907b2796dbd9993de29b25c3de8c1ada9b4` | periods: 1; attempts: 3 |
+
+SHA đọc chuẩn hóa giống mốc Mac ở cả restore, từng ca từ chối và read: `b46667465fdfee7ebc472d3ecd795d75ff48573740b4bdc06d83b73b728ba511`. Bốn SHA DB khác lượt Linux→Linux ở trên, không cần so hai lượt với nhau; điều kiện là từng bản sao giữ đúng byte backup của **chính mốc** và toàn bộ hàng/kết quả đọc đúng mốc đó. Không sửa mốc tham chiếu để khớp.
+
+**Kết luận cập nhật:** đã chứng minh phục hồi fixture từ môi trường Mac ARM64/Python 3.12 của chủ sang Linux x86_64/Python 3.13, bổ sung bằng chứng khác máy so với thử hai venv trên cùng Linux. Chưa kiểm chuyển DB vận hành, đồng bộ nguồn ghi, tiếp quản writer thật, một snapshot đang ghi đồng thời, xác thực nguồn/độ mới độc lập hay khôi phục dịch vụ. Tất cả là fixture và chế độ đọc/diễn tập; không sử dụng dữ liệu, dịch vụ hoặc quyền thật, không MCP, sbx hay chi phí. Rollback mã đã kiểm ở lượt Linux→Linux phía trên; lượt Mac→Linux này không lặp rollback.
