@@ -1,9 +1,13 @@
 # Project state
+## Hiện hành 26/12/2026 ICT · V1.0 chờ chủ duyệt phát hành
+
+[Ghi chú phát hành](docs/RELEASE-1.0.md). PR #15 đến #19 đã merge vào `feat/e480-pilot`. Bộ chạy thật đã chạy `repo-pytest` trên Docker Sandbox tại `dadad05`: **1.493 test đạt, 16 bỏ qua, 0 lỗi**, 292 giây, ước 0,011 USD, đã xác nhận dừng. Phục hồi bốn DB fixture trên máy Linux khác đã đạt. Còn lại: chủ đồng ý phạm vi thu hẹp, merge vào `main` và phát hành. Model local, hạn mức thật và các phần SYS-011 đến SYS-018 chuyển sang bản sau nếu chủ duyệt. Các mục bên dưới là lịch sử tại thời điểm ghi.
+
 ## 25/12/2026 ICT · SYS-020 rà bảo mật offline
 
 [Báo cáo và handoff](docs/sessions/2026-12-25-security-review.md) từ 361e406. Đã xác nhận và vá bảy lỗi mức thấp ở client MCP, CLI số liệu máy, REST, quyền tệp SQLite và driver `sbx` chưa nối. Không thấy lỗi mức cao trong phạm vi đã đọc, không thấy secret trong tệp hay lịch sử Git. Cả bộ trên Mac đạt **1.420 test, 30 bỏ qua, 0 lỗi**. Đã merge ở PR #13, bản vá đọc MCP thật được một lần. **CVE:** tra OSV ngày 25/12 cho 35 cặp gói và phiên bản đã ghim, lock macOS không có cảnh báo, lock Linux có cảnh báo ở `anyio`, `certifi`, `pytest` và `starlette`. PR #14 đã nâng, tra lại OSV cho 21 gói đã ghim không còn cảnh báo. Dot chạy cả bộ trên Linux x86_64 với lock mới: 1.434 đạt, 16 bỏ qua, 0 lỗi, khoảng 116 giây. Chưa có người rà độc lập. CLI chạy thật vẫn khóa. **V1.0 chưa đạt.**
 
-## Hiện hành 23/12/2026 ICT · SYS-023 đọc số liệu máy thật
+## 23/12/2026 ICT · SYS-023 đọc số liệu máy thật
 
 PR #3, #5 và #4 đã merge vào `feat/e480-pilot` tại afe0a80 theo quyết định của chủ. Trên Mac, cả bộ đạt **1.184 test, 30 bỏ qua, 0 lỗi** với `-W error`.
 

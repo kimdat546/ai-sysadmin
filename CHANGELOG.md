@@ -257,3 +257,9 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 25/12 ICT · Merge PR #13. Tra CVE qua OSV: lock macOS không có cảnh báo, lock Linux cần nâng `anyio`, `certifi`, `pytest`, `starlette`.
 
 - 26/12 ICT · Nâng lock Linux và constraints lên bản không còn cảnh báo OSV (PR #14). Test driver `sbx` chạy được khi repo nằm ở đường dẫn có dấu cách.
+
+- 26/12 ICT · SYS-020 thêm diễn tập phục hồi bốn DB fixture từ Mac sang máy Linux khác (PR #15, #18).
+
+- 26/12 ICT · SYS-023 client MCP dùng CA của certifi, một hạn chung gồm cả DNS, giới hạn Retry-After một giờ, bỏ bộ đọc dashboard (PR #16).
+
+- 26/12 ICT · SYS-019 mở CLI chạy thật có duyệt và trần chi phí (PR #17), vá 13 mục từ lượt rà độc lập và lần đo thật (PR #19), nhận đúng thông báo từ chối của `sbx`. Lượt thật đầu tiên bằng công cụ đạt 1.493 test. [Ghi chú phát hành V1.0](docs/RELEASE-1.0.md), phiên bản `1.0.0rc1`.

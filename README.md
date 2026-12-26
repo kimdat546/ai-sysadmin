@@ -11,10 +11,11 @@ Trợ lý quản trị hạ tầng và điều phối tài nguyên cá nhân, CP
 - [Quy trình đào tạo AI](docs/TRAINING.md) và [Evaluation](evaluations/README.md)
 - [Quy trình vận hành và nghiệm thu](docs/OPERATIONS.md)
 - [Changelog](CHANGELOG.md)
+- [Ghi chú phát hành V1.0](docs/RELEASE-1.0.md)
 
 Nguồn sự thật về thiết kế, mã nguồn, quyết định, tiến độ và đánh giá SysAdmin là repo này; nguồn sự thật về tài nguyên, quyền và chi phí là infrastructure. AI Academy là ý tưởng tương lai, chưa cần repository riêng.
 
-Khởi tạo 2026-12-18. Prototype V0.1 offline [đạt nghiệm thu kỹ thuật](evaluations/2026-12-19-v01-review.md); chưa có deployment hoặc model đã huấn luyện. Không lưu bí mật hoặc dữ liệu vận hành nhạy cảm ở đây.
+Khởi tạo 2026-12-18. Prototype V0.1 offline [đạt nghiệm thu kỹ thuật](evaluations/2026-12-19-v01-review.md); bản `1.0.0rc1` chờ chủ duyệt, chưa có deployment hoặc model đã huấn luyện. Không lưu bí mật hoặc dữ liệu vận hành nhạy cảm ở đây.
 
 ## Chạy prototype offline (không triển khai)
 

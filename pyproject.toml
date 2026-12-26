@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-sysadmin"
-version = "0.1.0.dev0"
+version = "1.0.0rc1"
 requires-python = ">=3.11"
 dependencies = ["certifi", "pydantic>=2.7,<3", "fastapi>=0.115,<1"]
 
