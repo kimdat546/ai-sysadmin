@@ -179,7 +179,9 @@ def test_exact_http_request_timeout_no_redirect(monkeypatch):
         def getheader(self, k, default=None): return "application/json"
     class Connection:
         sock = SimpleNamespace(settimeout=lambda seconds: calls.append(seconds))
-        def __init__(self, host, port, timeout): assert (host, port, timeout) == ("fixture.invalid", None, 5)
+        def __init__(self, host, port, timeout, context):
+            assert (host, port, timeout) == ("fixture.invalid", None, 5)
+            self.port = 443
         def request(self, method,path,body,headers):
             assert (method,path) == ("POST","/mcp")
             assert json.loads(body) == {"jsonrpc":"2.0","id":1,"method":"tools/call",
@@ -189,6 +191,7 @@ def test_exact_http_request_timeout_no_redirect(monkeypatch):
             assert "Mcp-Session-Id" not in headers
         def getresponse(self): return Response(envelope())
         def close(self): pass
+    monkeypatch.setattr(client, "_connect_tls", lambda *args: Connection.sock)
     monkeypatch.setattr(client.http.client, "HTTPSConnection", Connection)
     assert client._post(client.endpoint(URL), identity()) == (200,None,envelope())
     assert all(0 < val <= 5 for val in calls)
@@ -222,3 +225,18 @@ def test_allowlisted_history_codes_only_on_both_cache_paths(tmp_path):
         data = json.dumps(out, ensure_ascii=False) + repr(r) + next(tmp_path.glob("*.json")).read_text()
         assert SECRET not in data and "85.25" not in data and "disk_lt50" not in data
     assert s.requests == 1
+
+
+def test_old_unbounded_429_does_not_block_forever(tmp_path):
+    server = Server(429, "300")
+    with pytest.raises(client.Unavailable, match="rate_limited"):
+        read(tmp_path, server)
+    entry, = tmp_path.glob("*.json")
+    client._write(entry, {"after": 2**63 - 1, "status": "rate_limited"})
+    for delta in (1, 3600):
+        with pytest.raises(client.Unavailable, match="rate_limited"):
+            read(tmp_path, server, NOW + delta)
+    assert server.requests == 1
+    server.response = 200, None, envelope()
+    read(tmp_path, server, NOW + 3601)
+    assert server.requests == 2

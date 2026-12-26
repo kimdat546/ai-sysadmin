@@ -20,10 +20,6 @@ def serve(monkeypatch, chunks, *, delay=0.0):
     """Answer over a local socket pair. No listener, DNS or TLS."""
     near, far = socket.socketpair()
 
-    class Connection(client.http.client.HTTPConnection):
-        def connect(self):
-            self.sock = near
-
     def reply():
         with far:
             try:
@@ -34,7 +30,7 @@ def serve(monkeypatch, chunks, *, delay=0.0):
             except OSError:
                 pass  # the client gave up first
 
-    monkeypatch.setattr(client.http.client, "HTTPSConnection", Connection)
+    monkeypatch.setattr(client, "_connect_tls", lambda *args: near)
     thread = threading.Thread(target=reply, daemon=True)
     thread.start()
     return thread
