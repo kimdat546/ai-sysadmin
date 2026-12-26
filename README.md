@@ -15,7 +15,7 @@ Trợ lý quản trị hạ tầng và điều phối tài nguyên cá nhân, CP
 
 Nguồn sự thật về thiết kế, mã nguồn, quyết định, tiến độ và đánh giá SysAdmin là repo này; nguồn sự thật về tài nguyên, quyền và chi phí là infrastructure. AI Academy là ý tưởng tương lai, chưa cần repository riêng.
 
-Khởi tạo 2026-12-18. Prototype V0.1 offline [đạt nghiệm thu kỹ thuật](evaluations/2026-12-19-v01-review.md); bản `1.0.0rc1` chờ chủ duyệt, chưa có deployment hoặc model đã huấn luyện. Không lưu bí mật hoặc dữ liệu vận hành nhạy cảm ở đây.
+Khởi tạo 2026-12-18. Prototype V0.1 offline [đạt nghiệm thu kỹ thuật](evaluations/2026-12-19-v01-review.md); bản `1.0.0` phát hành 26/12/2026, dự án đang tạm dừng ([handoff](docs/sessions/2026-12-26-v1-handoff.md)), chưa có deployment hoặc model đã huấn luyện. Không lưu bí mật hoặc dữ liệu vận hành nhạy cảm ở đây.
 
 ## Chạy prototype offline (không triển khai)
 

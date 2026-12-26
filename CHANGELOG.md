@@ -263,3 +263,5 @@ Sửa lỗi xem lịch sử khi ước tính chi phí vượt 20 chữ số. SQL
 - 26/12 ICT · SYS-023 client MCP dùng CA của certifi, một hạn chung gồm cả DNS, giới hạn Retry-After một giờ, bỏ bộ đọc dashboard (PR #16).
 
 - 26/12 ICT · SYS-019 mở CLI chạy thật có duyệt và trần chi phí (PR #17), vá 13 mục từ lượt rà độc lập và lần đo thật (PR #19), nhận đúng thông báo từ chối của `sbx`. Lượt thật đầu tiên bằng công cụ đạt 1.493 test. [Ghi chú phát hành V1.0](docs/RELEASE-1.0.md), phiên bản `1.0.0rc1`.
+
+- 26/12 ICT · Phát hành `1.0.0` theo quyết định của chủ, phạm vi thu hẹp. Thêm [handoff](docs/sessions/2026-12-26-v1-handoff.md), dự án tạm dừng.

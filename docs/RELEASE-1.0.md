@@ -1,6 +1,6 @@
 # Ghi chú phát hành V1.0
 
-Chờ chủ duyệt phát hành. Cập nhật 26/12/2026 ICT.
+Phát hành ngày 26/12/2026 ICT, chủ duyệt. [Handoff để làm tiếp](sessions/2026-12-26-v1-handoff.md).
 
 ## V1.0 làm được gì
 - **Tư vấn nơi chạy** cho việc tối đa 60 phút bằng quy tắc cố định: Cloudflare free và Docker Sandbox, GitHub Actions, VPS, cuối cùng ThinkPad và Mac. Trả lời tiếng Việt, nêu lý do, chi phí và dữ liệu còn thiếu.
@@ -25,7 +25,7 @@ Trước đó có hai lượt bị từ chối ngay ở máy khách: chưa đăn
 - Tra OSV: các gói đã ghim không còn cảnh báo tại thời điểm tra.
 
 ## Chuyển sang bản sau
-Đây là thu hẹp phạm vi so với [ROADMAP](../ROADMAP.md) và [PRODUCT](PRODUCT.md), có hiệu lực khi chủ duyệt phát hành:
+Đây là thu hẹp phạm vi so với [ROADMAP](../ROADMAP.md) và [PRODUCT](PRODUCT.md), được chủ duyệt cùng bản phát hành:
 - **SYS-013/014:** model AI local. Chưa model nào đủ tốt, V1.0 không gọi model. Lượt chấm kín tạm hoãn.
 - **SYS-011/012:** thu thập liên tục, đọc hạn mức và credit thật. Hiện vẫn `unknown`.
 - **SYS-015/016/017/018:** sự cố, lập lịch, gateway và huấn luyện mới đạt trên fixture.

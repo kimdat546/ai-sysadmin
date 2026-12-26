@@ -1,7 +1,7 @@
 # Project state
-## Hiện hành 26/12/2026 ICT · V1.0 chờ chủ duyệt phát hành
+## Hiện hành 26/12/2026 ICT · V1.0 đã phát hành, dự án tạm dừng
 
-[Ghi chú phát hành](docs/RELEASE-1.0.md). PR #15 đến #19 đã merge vào `feat/e480-pilot`. Bộ chạy thật đã chạy `repo-pytest` trên Docker Sandbox tại `dadad05`: **1.493 test đạt, 16 bỏ qua, 0 lỗi**, 292 giây, ước 0,011 USD, đã xác nhận dừng. Phục hồi bốn DB fixture trên máy Linux khác đã đạt. Còn lại: chủ đồng ý phạm vi thu hẹp, merge vào `main` và phát hành. Model local, hạn mức thật và các phần SYS-011 đến SYS-018 chuyển sang bản sau nếu chủ duyệt. Các mục bên dưới là lịch sử tại thời điểm ghi.
+**Đọc [handoff](docs/sessions/2026-12-26-v1-handoff.md) trước khi làm tiếp.** [Ghi chú phát hành](docs/RELEASE-1.0.md). PR #15 đến #19 đã merge vào `feat/e480-pilot`. Bộ chạy thật đã chạy `repo-pytest` trên Docker Sandbox tại `dadad05`: **1.493 test đạt, 16 bỏ qua, 0 lỗi**, 292 giây, ước 0,011 USD, đã xác nhận dừng. Phục hồi bốn DB fixture trên máy Linux khác đã đạt. Chủ duyệt phát hành từ `main`, tag `v1.0.0`. Model local, hạn mức thật và các phần SYS-011 đến SYS-018 để lại cho bản sau. Các mục bên dưới là lịch sử tại thời điểm ghi.
 
 ## 25/12/2026 ICT · SYS-020 rà bảo mật offline
 

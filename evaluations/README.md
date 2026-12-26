@@ -2,7 +2,7 @@
 
 ## Ma trận nghiệm thu V1.0
 
-**Cập nhật 26/12/2026:** V1.0 chờ chủ duyệt với phạm vi thu hẹp, xem [ghi chú phát hành](../docs/RELEASE-1.0.md). Ma trận dưới đây là trạng thái ngày 21/12.
+**Cập nhật 26/12/2026:** V1.0 đã phát hành với phạm vi thu hẹp, xem [ghi chú phát hành](../docs/RELEASE-1.0.md). Ma trận dưới đây là trạng thái ngày 21/12.
 
 **V1.0 chưa đạt, 21/12/2026 ICT.** [442/442 ca chọn lọc trên Linux ARM64](../docs/sessions/2026-12-21-clean-release.md) tại 3551366, gồm E2E, phục hồi bốn DB vào runtime cài mới và rollback gói sau một giao dịch mới. Toàn bộ dùng fixture công khai trên cùng VM. Chưa chạy toàn repo tại mốc này. [V0.1](2026-12-19-v01-review.md) đã đạt kỹ thuật trong phạm vi fixture.
 
