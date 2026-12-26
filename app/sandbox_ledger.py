@@ -182,17 +182,32 @@ class Ledger:
                 raise Denied("approval_expired")
             if not self.db.execute("UPDATE plans SET approval='approved' WHERE hash=? AND approval='proposed'", (h,)).rowcount:
                 raise Denied("approval_not_available")
+            return p
+
+    def _reservable(self, h):
+        p = self.read(h)
+        if p["expires_at"] <= time.time():
+            raise Denied("approval_expired")
+        approval = self.db.execute("SELECT approval FROM plans WHERE hash=?", (h,)).fetchone()[0]
+        if approval != "approved":
+            raise Denied("explicit_unused_approval_required")
+        if self.mode == "real" and self.db.execute(
+                "SELECT 1 FROM runs WHERE state NOT IN ('settled','owner_settled') LIMIT 1").fetchone():
+            raise Denied("real_unsettled_run")
+        used = self.db.execute("SELECT COALESCE(SUM(hold+COALESCE(actual,0)),0) FROM runs").fetchone()[0]
+        if used + p["cap_microusd"] > self.db.execute("SELECT cap FROM budget WHERE id=1").fetchone()[0]:
+            raise Denied("total_budget_exceeded")
+        return p
+
+    def check_reservable(self, h):
+        """Check before a read-only provider preflight; reserve repeats atomically."""
+        with self.atomic():
+            return self._reservable(h)
 
     def reserve(self, h):
         with self.atomic():
-            p = self.read(h)
-            if p["expires_at"] <= time.time():
-                raise Denied("approval_expired")
-            if not self.db.execute("UPDATE plans SET approval='consumed' WHERE hash=? AND approval='approved'", (h,)).rowcount:
-                raise Denied("explicit_unused_approval_required")
-            used = self.db.execute("SELECT COALESCE(SUM(hold+COALESCE(actual,0)),0) FROM runs").fetchone()[0]
-            if used + p["cap_microusd"] > self.db.execute("SELECT cap FROM budget WHERE id=1").fetchone()[0]:
-                raise Denied("total_budget_exceeded")
+            p = self._reservable(h)
+            self.db.execute("UPDATE plans SET approval='consumed' WHERE hash=?", (h,))
             self.db.execute("""INSERT INTO runs(hash,intent,state,outcome,started_ns,hold)
                               VALUES(?,?,'intent','interrupted',?,?)""",
                             (h, uuid4().hex, time.time_ns(), p["cap_microusd"]))
@@ -204,13 +219,15 @@ class Ledger:
 
     def attest_stopped(self, h, seconds, *, confirm):
         """Owner-only local attestation, not provider evidence; never invokes driver."""
-        if self.mode != "real" or confirm is not True or not positive(seconds, 31_536_000):
+        if self.mode != "real" or confirm is not True or (type(seconds) is not int or not 0 <= seconds <= 31_536_000):
             raise Denied("explicit_real_attestation_required")
         with self.ownership_lock(recovery=True), self.atomic():
             plan = self.read(h)
             row = self.run(h)
             if row is None or row["state"] not in ("unknown", "clock_unknown") or row["hold"] <= 0:
                 raise Denied("unknown_run_required")
+            if seconds == 0 and row["sid"] is not None:
+                raise Denied("zero_seconds_requires_no_id")
             cost = placement.docker_credit_microusd(plan["vcpus"], seconds)
             self.db.execute("INSERT INTO owner_attestations VALUES(?,?,?,?,?,?,?,'owner-manual')",
                             (h, row["intent"], row["sid"], row["state"], int(time.time()), seconds, cost))

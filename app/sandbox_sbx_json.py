@@ -1,7 +1,6 @@
 """Bounded v0.57.0 response parsing.
 
-Required fields follow the owner's read-only stopped-sandbox observation.
-The running-state and expiry behavior still needs live verification.
+Fields follow the owner-observed running and stopped v0.57.0 schemas.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -85,24 +84,33 @@ class Inspection:
     id: str
     name: str
     state: str
-    agent: str
+    image: str
+    agent: str | None
     cpus: int
     memory_mib: int
     on_timeout: str
-    ttl_paused: bool
+    ttl_paused: bool | None
+    auto_resume: bool
 
 
 def inspect(raw, *, expected):
-    d = _object(raw, ("id", "name", "state", "agent", "cpus", "memory_mib", "on_timeout", "ttl_paused"))
+    d = _object(raw, ("id", "name", "state", "image", "cpus", "memory_mib", "on_timeout", "auto_resume"))
     sid = sandbox_id(d["id"])
     name = d["name"]
     if type(name) is not str or not NAME.fullmatch(name) or expected not in (sid, name):
         raise Uncertain()
-    if type(d["agent"]) is not str or not d["agent"]:
+    if type(d["image"]) is not str or not d["image"]:
         raise Uncertain()
-    return Inspection(sid, name, _enum(d["state"], STATES), d["agent"],
+    agent = d.get("agent")
+    if "agent" in d and (type(agent) is not str or not agent):
+        raise Uncertain()
+    state = _enum(d["state"], STATES)
+    paused = _boolean(d["ttl_paused"]) if "ttl_paused" in d else None
+    if state == "running" and paused is True:
+        raise Uncertain()
+    return Inspection(sid, name, state, d["image"], agent,
                       _integer(d["cpus"]), _integer(d["memory_mib"]),
-                      _enum(d["on_timeout"], {"stop", "restart", "delete"}), _boolean(d["ttl_paused"]))
+                      _enum(d["on_timeout"], {"stop", "restart", "delete"}), paused, _boolean(d["auto_resume"]))
 
 
 @dataclass(frozen=True)
@@ -118,6 +126,10 @@ def ttl(raw, *, expected):
         raise Uncertain()
     stopped = _boolean(d["stopped"])
     paused = _boolean(d["ttl_paused"])
+    if "no_deadline" in d and _boolean(d["no_deadline"]):
+        raise Uncertain()
+    if not stopped and not paused and d.get("no_deadline") is not False:
+        raise Uncertain()
     expires = d["expires_at"]
     if expires == "" and (stopped or paused):
         return Lifetime(stopped, paused, None)

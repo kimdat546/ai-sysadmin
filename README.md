@@ -193,6 +193,7 @@ test repo này tại SHA đầy đủ. Các lệnh sau dùng **một sổ giả*
 python -m app.sandbox_executor init --total-cap-microusd 300000
 python -m app.sandbox_executor plan --job repo-pytest --commit "$(git rev-parse HEAD)" \
   --ram-mb 4000 --minutes 30 --cap-microusd 150000 --expires-in 600
+# Nhập từng lệnh, không dán cả khối (read nhận một dòng).
 # Đọc plan. Chỉ khi đồng ý, dán SHA-256 đã in vào dòng nhập sau:
 read -r DIGEST
 python -m app.sandbox_executor approve --digest "$DIGEST"
@@ -210,6 +211,8 @@ không có quyền chạy. [Thiết kế, mã thoát, giới hạn và checklist
 
 **Chạy thật (chủ thao tác):** chế độ real dùng sổ riêng cố định và chỉ nhận
 job pytest trên commit thuộc `main` hoặc `feat/e480-pilot`. Run và reconcile
-đòi `--confirm-real`, đường dẫn tuyệt đối đến sbx và HOME của chủ. Đọc
+đòi `--confirm-real`, đường dẫn tuyệt đối đến sbx và HOME của chủ. Run kiểm
+đăng nhập cloud chỉ đọc trước khi tiêu duyệt/giữ credit; không chạy lượt mới
+nếu còn lượt real chưa quyết toán. Đọc
 [chuỗi lệnh, trần thử 0,87 USD và xử lý khi chưa xác nhận dừng](docs/sandbox-executor.md).
 Ở PR này chỉ kiểm bằng sbx giả, chưa chạy thật.
