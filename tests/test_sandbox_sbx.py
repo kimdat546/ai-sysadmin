@@ -130,7 +130,10 @@ def setup(tmp_path):
     home=(tmp_path/"private").resolve()
     home.mkdir(mode=0o700)
     binary=(tmp_path/"fixture-sbx").resolve()
-    binary.write_text("#!"+sys.executable+"\n"+FAKE)
+    # A shebang cannot hold spaces, and the checkout may live under such a path.
+    python=binary.with_name("fixture-python")
+    python.symlink_to(Path(sys.executable).resolve())
+    binary.write_text(f"#!{python}\n"+FAKE)
     binary.chmod(0o700)
     (home/"case").write_text("success")
     def factory(case="success", secs=2):
