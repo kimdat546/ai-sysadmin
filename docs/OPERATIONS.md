@@ -30,6 +30,10 @@ Trong [bài thử](../tests/test_offline_restore.py), sau khi đóng writer và 
 
 [Tám ca đối chiếu](sessions/2026-12-21-linux-319.md) đã đạt trên bốn DB fixture. Cả bốn kết quả đều **chỉ để kiểm tra**. Mốc tách khỏi manifest nhưng cùng nguồn và cùng tiến trình tạo fixture. Không phát hiện được việc nguồn đã thiếu dữ liệu trước lúc đọc, cả hai mốc cùng bị thay thế hoặc một writer khác tiếp tục ghi. Cần xác thực nguồn, đối soát giao dịch cuối của từng sổ và kiểm soát nguồn ghi duy nhất trước khi cân nhắc cấp lại quyền. Bài thử đó chưa phục hồi runtime từ đầu. Ca cài sạch bên dưới kiểm thêm môi trường gói mới trên cùng VM.
 
+### Phục hồi fixture trên Linux x86_64 không dùng Docker
+
+[Từ clone trống tới hai venv tách biệt](sessions/2026-12-26-recovery-other-machine.md): dùng lock Linux CPython 3.13, so bốn DB và kết quả đọc ở hai checkout, thử ba bản sao lỗi và đích đã tồn tại, rồi quay lui mã ở đích. Đây là đường thử fixture trên máy phát triển được phép, không phải bài release kit ARM64 bên dưới hay thủ tục phục hồi production.
+
 ### Cài sạch và quay lui trên bản sao dùng một lần
 
 [Diễn tập Linux](../tests/test_clean_release.py) chỉ nhận bộ gói đã chốt hash từ bộ điều phối. Chạy pytest thông thường sẽ bỏ qua nhóm này. Không truyền đường dẫn DB vận hành. Kết quả và hash của phiên ở [handoff](sessions/2026-12-21-clean-release.md).
