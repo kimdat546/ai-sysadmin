@@ -240,3 +240,24 @@ def test_old_unbounded_429_does_not_block_forever(tmp_path):
     server.response = 200, None, envelope()
     read(tmp_path, server, NOW + 3601)
     assert server.requests == 2
+
+
+@pytest.mark.parametrize("status",[200,403,429])
+def test_review_8_rollback_caps_all_cached_deadlines(tmp_path,status):
+    s=Server(status,"300",envelope())
+    if status==200:
+        read(tmp_path,s,NOW+7200)
+    else:
+        with pytest.raises(client.Unavailable):
+            read(tmp_path,s,NOW+7200)
+    window=client.MAX_RETRY if status==429 else client.WAIT
+    if status==200:
+        read(tmp_path,s,NOW)
+    else:
+        with pytest.raises(client.Unavailable):
+            read(tmp_path,s,NOW)
+    entry,=tmp_path.glob("*.json")
+    assert json.loads(entry.read_text())["after"]==NOW+window
+    s.response=200,None,envelope()
+    read(tmp_path,s,NOW+window)
+    assert s.requests==2

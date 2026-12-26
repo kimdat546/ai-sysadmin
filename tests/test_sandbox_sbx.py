@@ -54,39 +54,74 @@ if verb=="version":
 assert args[1]=="--cloud"
 sid="sbx_demo_123"
 state=home/"state.json"
+if verb=="ls":
+    if case=="logged-out":
+        print("error: not signed in to Docker\ntry: sbx login",file=sys.stderr)
+        sys.exit(1)
+    if case=="ls-error":
+        print("unclassified provider-private-detail",file=sys.stderr)
+        sys.exit(1)
+    print("synthetic-private-list")
+    sys.exit(0)
+def hang_stage():
+    child=subprocess.Popen([sys.executable,"-c","import time; time.sleep(60)"])
+    (home/"child-pid.tmp").write_text(str(child.pid))
+    (home/"child-pid.tmp").replace(home/"child-pid")
+    time.sleep(60)
+
 if verb=="create":
     def arg(s): return args[args.index(s)+1]
-    assert args[-1]=="shell"
+    assert "shell" not in args
     assert arg("--on-timeout")=="stop"
     assert arg("--platform")=="linux/amd64"
     assert "--no-progress" in args
     assert not any(a in ("--env","--env-file","-e","--mount") for a in args)
     n=arg("--name")
+    if case=="reject-local-login":
+        print("error: not signed in to Docker\ntry: sbx login",file=sys.stderr);sys.exit(1)
+    if case in ("reject-local-flags","reject-local-uncertain","reject-local-substring"):
+        msg="error: the positional sandbox kit cannot be combined with --image-ref"
+        print(msg if case!="reject-local-substring" else msg+"; remote request status unknown",file=sys.stderr);sys.exit(1)
     hosts=[args[i+1] for i,x in enumerate(args) if x=="--allow-network"]
     assert hosts==["github.com:443","pypi.org:443","files.pythonhosted.org:443"]
     sizes={"micro":(1,2048),"small":(2,4096),"medium":(4,8192),"large":(8,16384),"xl":(16,32768)}
     cpus,memory=sizes[arg("--type")]
     # Observed stopped fields; running values and nonempty expiry remain assumptions.
-    data=dict(id=sid,name=n,state="running",agent="shell",image="fixture-image-label",
+    now=datetime.now(timezone.utc)
+    data=dict(id=sid,name=n,state="running",image=arg("--image-ref"),
               cpus=cpus,memory_mib=memory,on_timeout="stop",auto_resume=True,
-              age="1s",created_at=datetime.now(timezone.utc).isoformat(),ttl_paused=False)
+              age="1s",created_at=now.isoformat(timespec="microseconds").replace("+00:00","Z"),
+              expires_at=(now+timedelta(minutes=int(arg("--ttl")[:-1]))).isoformat().replace("+00:00","Z"))
     if case=="partial-name": data["name"]=n+"-other"
     if case=="wrong-size": data["cpus"]=8
     if case=="wrong-memory": data["memory_mib"]=memory+1
     if case=="wrong-action": data["on_timeout"]="restart"
-    if case=="wrong-agent": data["agent"]="other"
+    if case=="wrong-image": data["image"]="other-image"
     if case=="paused-inspect": data["ttl_paused"]=True
     state.write_text(json.dumps(data))
     duration=int(arg("--ttl")[:-1])*60
     if case=="wrong-ttl": duration+=300
     if case=="low-ttl": duration=10
     if case=="expired-ttl": duration=-10
-    (home/"ttl").write_text((datetime.now(timezone.utc)+timedelta(seconds=duration)).isoformat())
+    (home/"ttl").write_text((datetime.now(timezone.utc)+timedelta(seconds=duration)).isoformat().replace("+00:00","Z"))
+    if case=="signal-create": hang_stage()
+    if case=="create-login-error":
+        print("error: not signed in to Docker\nprivate diagnostic",file=sys.stderr)
+        sys.exit(1)
+    if case=="create-other-error":
+        print("private diagnostic",file=sys.stderr)
+        sys.exit(1)
     if case=="lost": sys.exit(1)
-    # Create output is deliberately opaque and may even mention another ID.
-    print("created sandbox; diagnostic sbx_wrong")
+    if case=="create-id-mismatch": print("sbx_other");sys.exit(0)
+    if case=="create-invalid-output": print("not an ID");sys.exit(0)
+    # Owner-observed v0.57.0 output: exactly one ID on stdout.
+    print(sid)
+    print("Created sandbox",file=sys.stderr)
     sys.exit(0)
-if not state.exists(): sys.exit(1)
+if not state.exists():
+    if verb=="inspect" and case!="reject-local-uncertain":
+        print("error: sandbox '"+args[3]+"' not found",file=sys.stderr)
+    sys.exit(1)
 data=json.loads(state.read_text())
 if verb=="inspect":
     if case=="unknown-inspect" and data["state"]=="running": data.update(state="alien",future_count="do-not-save-this")
@@ -103,14 +138,24 @@ elif verb=="ttl":
     expires=(home/"ttl").read_text()
     if case=="empty-ttl" or paused: expires=""
     if case=="bad-ttl": expires="not a date"
-    print(json.dumps({"id":sid,"stopped":data["state"]=="stopped",
-                      "ttl_paused":paused,"expires_at":expires,"max_remaining_seconds":1000000}))
+    result={"id":sid,"stopped":data["state"]=="stopped","ttl_paused":paused,
+            "expires_at":expires,"max_remaining_seconds":0 if data["state"]=="stopped" else 1000000}
+    if data["state"]=="running":
+        result.update(no_deadline=case=="no-deadline",expires_in_seconds=1000)
+    print(json.dumps(result))
 elif verb=="stop":
     assert args[3]==sid
     if case=="stop-error": sys.exit(1)
     if case=="stop-not-stopped": print("accepted");sys.exit(0)
+    if case in ("signal-create","signal-pytest","signal-reconcile"):
+        (home/"stop-ready").touch()
+        deadline=time.monotonic()+4
+        while not (home/"stop-release").exists() and time.monotonic()<deadline: time.sleep(.02)
+        assert (home/"stop-release").exists()
     data["state"]="stopped"
+    data["agent"]="shell"
     data["ttl_paused"]=True
+    data.pop("expires_at",None)
     state.write_text(json.dumps(data))
     print("stop request submitted")
 elif verb=="exec":
@@ -123,12 +168,17 @@ elif verb=="exec":
         print("3.12/x86_64" if case=="wrong-python" else "3.13/aarch64" if case=="wrong-arch" else "3.13/x86_64")
     if args[-2:]==["rev-parse","HEAD"]: print(("b" if case=="commit-mismatch" else "a")*40)
     if args[-4:]==["python","-m","pytest","-W"]: raise AssertionError
+    if args[-5:]==["python","-m","pytest","-W","error"] and case=="signal-pytest": hang_stage()
     if args[-5:]==["python","-m","pytest","-W","error"] and case=="job-fail": print("FAILED test_example.py::test_fail",file=sys.stderr); sys.exit(1)
 else: raise AssertionError(verb)
 '''
 
 @pytest.fixture
-def setup(tmp_path):
+def setup(tmp_path, monkeypatch):
+    # Existing fake-executable cases exercise the same retries with short local
+    # deadlines. Dedicated virtual-time tests below assert production budgets.
+    monkeypatch.setattr(ex,"RECEIPT_SECONDS",1.6)
+    monkeypatch.setattr(ex,"STOP_SECONDS",2.5)
     home=(tmp_path/"private").resolve()
     home.mkdir(mode=0o700)
     binary=(tmp_path/"fixture-sbx").resolve()
@@ -179,14 +229,14 @@ def test_complete_real_driver_using_fixture_executable(tmp_path,setup,monkeypatc
         assert result["mode"]=="real" and result["stop_confirmed"] and result["exit_code"]==0
         row=ledger.run(h)
         c=calls()
-        assert verb(c[0])=="version" and verb(c[1])=="create"
-        assert c[1]["args"]==["--no-input","--cloud","create","--name","sys019-"+row["intent"],
+        assert [verb(v) for v in c[:3]]==["version","ls","create"]
+        assert c[2]["args"]==["--no-input","--cloud","create","--name","sys019-"+row["intent"],
              "--type","medium","--ttl","30m","--on-timeout","stop","--platform","linux/amd64",
              "--image-ref",sx.IMAGE_REF,"--no-progress",
              "--allow-network","github.com:443","--allow-network","pypi.org:443",
-             "--allow-network","files.pythonhosted.org:443","shell"]
-        assert c[2]["args"][3]=="sys019-"+row["intent"]
-        for v in c[3:]:
+             "--allow-network","files.pythonhosted.org:443"]
+        assert c[3]["args"][3]=="sys019-"+row["intent"]
+        for v in c[4:]:
             assert v["args"][5 if verb(v)=="exec" else 3]==SID
         for v in c:
             env=dict(v["env"])
@@ -211,7 +261,7 @@ def test_complete_real_driver_using_fixture_executable(tmp_path,setup,monkeypatc
     ("lost",True),("partial-name",False),("bad-json",False),("not-found",False),
     ("missing-json",False),("duplicate-json",False),("wrong-size",True),("wrong-memory",True),
     ("wrong-ttl",True),("low-ttl",True),("expired-ttl",True),("wrong-action",True),
-    ("wrong-agent",True),("paused-inspect",True),("paused-ttl",True),("empty-ttl",True),("bad-ttl",True),
+    ("wrong-image",True),("paused-inspect",True),("paused-ttl",True),("empty-ttl",True),("bad-ttl",True),("no-deadline",True),
     ("bad-version",False),("short-version-hash",False),("version-extra",False),
     ("version-prefix",False),("version-short",False),
 ])
@@ -225,7 +275,9 @@ def test_creation_failure_never_exec(tmp_path,setup,case,confirmed):
         assert "exec" not in verbs
         assert ("stop" in verbs) is confirmed
         assert verbs.count("create")==(0 if "version" in case else 1)
-        assert r["held_microusd"]==(0 if confirmed else 150000)
+        assert r["held_microusd"]==(0 if confirmed or "version" in case else 150000)
+        if "version" in case:
+            assert r["exit_code"]==12 and ledger.run(h) is None
 
 
 @pytest.mark.parametrize("case,code", [
@@ -348,7 +400,7 @@ def test_ttl_bounds_using_expires_at_not_extension_limit():
     now=datetime(2026,12,24,12,tzinfo=timezone.utc)
     def ttl(delta):
         return wire.ttl(json.dumps(dict(id=SID,stopped=False,ttl_paused=False,
-                    expires_at=(now+timedelta(seconds=delta)).isoformat(),max_remaining_seconds=99999999)).encode(),expected=SID)
+                    no_deadline=False,expires_at=(now+timedelta(seconds=delta)).isoformat(),max_remaining_seconds=99999999)).encode(),expected=SID)
     assert wire.remaining_seconds(ttl(1860),1800,now=now)==1860
     for seconds in (0,-1,1860.001):
         with pytest.raises(wire.Uncertain):
@@ -618,3 +670,419 @@ def test_git_ancestry_uses_fetched_branch_history(tmp_path,setup,monkeypatch):
             with pytest.raises(sx.UntrustedCommit):
                 d.run(receipt.sandbox_id,job,lambda _:None)
             assert not any("checkout" in a for a in invoked)
+
+
+def test_review_1_approve_echoes_small_plan_and_docs(tmp_path, capsys):
+    home=tmp_path / "home"
+    home.mkdir()
+    def cli(*args):
+        rc=ex.main(["--mode","real",*args],account_home=home)
+        return rc,json.loads(capsys.readouterr().out)
+    assert cli("init","--total-cap-microusd","870000")[0]==0
+    rc,data=cli("plan","--job",JOB,"--branch","main","--commit",SHA,
+                "--ram-mb","3500","--minutes","30","--cap-microusd","75000","--expires-in","600")
+    assert rc==0
+    rc,a=cli("approve","--digest",data["digest"])
+    assert rc==0
+    assert {k:a[k] for k in ("size","vcpus","estimate_microusd","cap_microusd","branch","commit")} == {
+        "size":"small","vcpus":2,"estimate_microusd":70000,"cap_microusd":75000,"branch":"main","commit":SHA}
+    doc=Path("docs/sandbox-executor.md").read_text()
+    assert "--ram-mb 3500 --minutes 30 --cap-microusd 75000" in doc
+    assert "caffeinate -i" in doc and "không dán" in doc
+
+
+@pytest.mark.parametrize("stage",["create","pytest"])
+@pytest.mark.parametrize("sig",[signal.SIGINT,signal.SIGTERM,signal.SIGHUP])
+def test_review_2_signals_stop_reap_and_restore(tmp_path,setup,stage,sig):
+    # Launch an isolated CLI process: old behavior may terminate it outright.
+    home,binary,_,calls=setup
+    (home/"case").write_text("signal-"+stage)
+    directory=ex.real_directory(home,sys.platform)
+    with closing(Ledger(directory,mode="real",total=300000)) as ledger:
+        h=plan(ledger)
+    script = """
+import signal,sys
+from pathlib import Path
+from app.sandbox_executor import main
+# Simulate a background shell's ignored SIGINT.
+signal.signal(signal.SIGINT,signal.SIG_IGN)
+old={s:signal.getsignal(s) for s in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP)}
+code=main(["--mode","real","run","--digest",sys.argv[1],"--confirm-real",
+           "--sbx",sys.argv[2],"--owner-home",sys.argv[3]],account_home=Path(sys.argv[3]))
+assert all(signal.getsignal(s)==h for s,h in old.items())
+raise SystemExit(code)
+"""
+    proc=subprocess.Popen([sys.executable,"-c",script,h,str(binary),str(home)],
+                          stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    child=None
+    try:
+        deadline=time.monotonic()+10
+        while not (home/"child-pid").exists():
+            assert proc.poll() is None and time.monotonic()<deadline
+            time.sleep(.02)
+        child=int((home/"child-pid").read_text())
+        os.kill(proc.pid,sig)
+        deadline=time.monotonic()+5
+        while not (home/"stop-ready").exists():
+            assert proc.poll() is None and time.monotonic()<deadline
+            time.sleep(.02)
+        os.kill(proc.pid,signal.SIGINT)
+        (home/"stop-release").touch()
+        out,err=proc.communicate(timeout=8)
+        assert proc.returncode==130,(proc.returncode,out,err)
+        assert json.loads(out)["stop_confirmed"]
+        assert any(verb(c)=="stop" for c in calls())
+        assert_reaped_or_zombie(child)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.communicate(timeout=3)
+        if child:
+            # On the known-red implementation, the fake process group may survive.
+            info=subprocess.run(["/bin/ps","-p",str(child),"-o","pgid="],capture_output=True,text=True)
+            if info.stdout.strip():
+                try: os.killpg(int(info.stdout),signal.SIGKILL)
+                except ProcessLookupError: pass
+
+
+def _virtual_cleanup(monkeypatch):
+    now=[100.0]
+    monkeypatch.setattr(time,"monotonic",lambda:now[0])
+    monkeypatch.setattr(time,"sleep",lambda seconds:now.__setitem__(0,now[0]+seconds))
+    return now
+
+
+def _unknown_run(ledger):
+    h=plan(ledger)
+    ledger.reserve(h)
+    row=ledger.run(h)
+    ledger.db.execute("UPDATE runs SET sid=?,state='unknown' WHERE hash=?",(SID,h))
+    return h,row["intent"]
+
+
+def test_review_3_retries_stop_and_waits_past_five_seconds(tmp_path,setup,monkeypatch):
+    from app.sandbox_driver import Receipt
+    _,_,factory,_=setup
+    d=factory()
+    now=_virtual_cleanup(monkeypatch)
+    monkeypatch.setattr(ex,"STOP_SECONDS",sx.STOP_SECONDS)
+    assert sx.STOP_SECONDS==120 and sx.CLEANUP_RESERVE_SECONDS>=150
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h,intent=_unknown_run(ledger)
+        stops=[]
+        def stop(sid):
+            assert sid==SID
+            stops.append(now[0])
+            if len(stops)==1: raise KeyboardInterrupt
+        def inspect(sid):
+            assert sid==SID
+            state="running" if len(stops)<2 or now[0]<106 else "stopping" if now[0]<111 else "stopped"
+            return Receipt(intent,SID,state)
+        monkeypatch.setattr(d,"stop",stop)
+        monkeypatch.setattr(d,"inspect",inspect)
+        assert ex.reconcile(ledger,d,h)["stop_confirmed"]
+        assert len(stops)==2 and 111<=now[0]<=220
+
+
+def test_review_4_late_reconcile_does_not_bill_wall_delay(tmp_path,setup,monkeypatch):
+    from app.sandbox_driver import Receipt
+    _,_,factory,_=setup
+    d=factory()
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h,intent=_unknown_run(ledger)
+        start=ledger.run(h)["started_ns"]
+        monkeypatch.setattr(time,"time_ns",lambda:start+86400*10**9)
+        monkeypatch.setattr(d,"stop",lambda sid:None)
+        monkeypatch.setattr(d,"inspect",lambda sid:Receipt(intent,SID,"stopped"))
+        result=ex.reconcile(ledger,d,h)
+        assert result["held_microusd"]==150000 and result["actual_estimate_microusd"] is None
+        assert result["exit_code"]==7 and "attest-stopped" in result["action"]
+        assert ledger.attest_stopped(h,60,confirm=True)["actual"]==4667
+
+
+@pytest.mark.parametrize("entry",["run","reconcile"])
+def test_review_5_delayed_receipt_discovered_without_second_create(tmp_path,setup,monkeypatch,entry):
+    from app.sandbox_driver import Receipt
+    _,_,factory,_=setup
+    d=factory()
+    _virtual_cleanup(monkeypatch)
+    monkeypatch.setattr(ex,"RECEIPT_SECONDS",sx.RECEIPT_SECONDS)
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h=plan(ledger)
+        seen=[]
+        creates=[]
+        def create(intent,*args,**kwargs):
+            creates.append(intent)
+            raise TimeoutError
+        def receipt(value):
+            assert value==ledger.run(h)["intent"]
+            seen.append(value)
+            return Receipt(value,SID,"running") if len(seen)==3 else None
+        def inspect(sid):
+            return Receipt(ledger.run(h)["intent"],sid,"stopped")
+        monkeypatch.setattr(d,"preflight",lambda:None)
+        monkeypatch.setattr(d,"create",create)
+        monkeypatch.setattr(d,"receipt",receipt)
+        monkeypatch.setattr(d,"stop",lambda sid:None)
+        monkeypatch.setattr(d,"inspect",inspect)
+        if entry=="run":
+            result=ex.execute(ledger,d,h)
+            assert result["exit_code"]==124 and creates==[ledger.run(h)["intent"]]
+        else:
+            ledger.reserve(h)
+            result=ex.reconcile(ledger,d,h)
+            assert not creates
+        assert result["stop_confirmed"] and len(seen)==3
+
+
+def test_review_6_auto_resume_boolean_evidence(tmp_path,setup):
+    _,_,factory,_=setup
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h=plan(ledger)
+        result=ex.execute(ledger,factory(),h)
+        ev=json.loads(ledger.db.execute("SELECT schemas FROM evidence WHERE hash=?",(h,)).fetchone()[0])
+        assert result["exit_code"]==0 and ev["auto_resume"] is True
+        with pytest.raises(wire.Uncertain):
+            wire.inspect(json.dumps(OBSERVED|{"auto_resume":"private raw"}).encode(),expected=SID)
+
+
+def test_review_7_pending_real_blocks_second_reservation(tmp_path):
+    with closing(Ledger(tmp_path,mode="real",total=400000)) as ledger:
+        h=plan(ledger); ledger.reserve(h)
+        other=plan(ledger)
+        with pytest.raises(Denied,match="unsettled"):
+            ledger.reserve(other)
+        assert ledger.run(other) is None
+        assert ledger.db.execute("SELECT approval FROM plans WHERE hash=?",(other,)).fetchone()[0]=="approved"
+
+
+def test_review_9_logged_out_preflight_does_not_consume(tmp_path,setup):
+    _,_,factory,calls=setup
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h=plan(ledger)
+        result=ex.execute(ledger,factory("logged-out"),h)
+        assert result["exit_code"]==11 and "sbx login" in result["action"]
+        assert ledger.run(h) is None
+        assert ledger.db.execute("SELECT approval FROM plans WHERE hash=?",(h,)).fetchone()[0]=="approved"
+        assert [verb(c) for c in calls()]==["version","ls"]
+        assert "synthetic-private-list" not in str(result)
+
+
+@pytest.mark.parametrize("case,reason",[("create-login-error","not_signed_in"),("create-other-error","unclassified")])
+def test_create_failure_classified_without_raw_stderr(tmp_path,setup,case,reason):
+    _,_,factory,calls=setup
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h=plan(ledger)
+        r=ex.execute(ledger,factory(case),h)
+        assert r["exit_code"]==6 and r["stop_confirmed"]
+        assert r["create_failure"]==reason
+        stored=ledger.db.execute("SELECT schemas FROM evidence WHERE hash=?",(h,)).fetchone()[0]
+        assert "private diagnostic" not in str(r)+stored
+        assert "synthetic-private-list" not in str(r)+stored
+        assert not any(verb(c)=="exec" for c in calls())
+
+
+def test_read_only_preflight_unknown_error_does_not_consume(tmp_path,setup):
+    _,_,factory,calls=setup
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h=plan(ledger)
+        r=ex.execute(ledger,factory("ls-error"),h)
+        assert r["exit_code"]==12 and r["held_microusd"]==0
+        assert ledger.run(h) is None and "provider-private-detail" not in str(r)
+        assert [verb(c) for c in calls()]==["version","ls"]
+
+
+def test_unknown_creation_reconcile_hint_and_deadline(tmp_path,setup,monkeypatch):
+    _,_,factory,_=setup
+    d=factory()
+    now=_virtual_cleanup(monkeypatch)
+    monkeypatch.setattr(ex,"RECEIPT_SECONDS",sx.RECEIPT_SECONDS)
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h=plan(ledger);ledger.reserve(h)
+        attempts=[]
+        monkeypatch.setattr(d,"receipt",lambda intent:attempts.append(intent))
+        r=ex.reconcile(ledger,d,h)
+        assert r["exit_code"]==7 and r["held_microusd"]==150000
+        assert "xuất hiện muộn" in r["action"] and "reconcile" in r["action"]
+        assert len(attempts)>1 and len(set(attempts))==1 and now[0]==100+sx.RECEIPT_SECONDS
+
+
+def test_reconcile_signal_does_not_abort_stop(tmp_path,setup):
+    home,binary,factory,calls=setup
+    directory=ex.real_directory(home,sys.platform)
+    with closing(Ledger(directory,mode="real",total=300000)) as ledger:
+        h=plan(ledger)
+        assert ex.execute(ledger,factory("stop-error"),h)["exit_code"]==7
+    (home/"case").write_text("signal-reconcile")
+    script="""
+import signal,sys
+from pathlib import Path
+from app.sandbox_executor import main
+signal.signal(signal.SIGINT,signal.SIG_IGN)
+old={s:signal.getsignal(s) for s in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP)}
+rc=main(["--mode","real","reconcile","--digest",sys.argv[1],"--confirm-real",
+         "--sbx",sys.argv[2],"--owner-home",sys.argv[3]],account_home=Path(sys.argv[3]))
+assert all(signal.getsignal(s)==h for s,h in old.items())
+raise SystemExit(rc)
+"""
+    proc=subprocess.Popen([sys.executable,"-c",script,h,str(binary),str(home)],
+                          stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    try:
+        deadline=time.monotonic()+5
+        while not (home/"stop-ready").exists():
+            assert proc.poll() is None and time.monotonic()<deadline
+            time.sleep(.02)
+        for sig in (signal.SIGHUP,signal.SIGTERM,signal.SIGINT):
+            os.kill(proc.pid,sig)
+        (home/"stop-release").touch()
+        out,err=proc.communicate(timeout=8)
+        assert proc.returncode==0,(out,err)
+        assert json.loads(out)["stop_confirmed"]
+    finally:
+        if proc.poll() is None: proc.kill()
+        proc.communicate(timeout=3)
+
+
+def test_review_existing_v2_real_ledger_stays_readable(tmp_path,setup):
+    # Frozen base 714e3b0 schema. Opening an already initialized real ledger
+    # must not call init, rebuild its rows, or erase an unknown reservation.
+    import sqlite3
+    _,_,factory,calls=setup
+    path=tmp_path/"sandbox-real-v2.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+        CREATE TABLE budget(id INTEGER PRIMARY KEY CHECK(id=1), cap INTEGER NOT NULL);
+        INSERT INTO budget VALUES(1,870000);
+        CREATE TABLE plans(hash TEXT PRIMARY KEY, data TEXT NOT NULL, approval TEXT NOT NULL);
+        CREATE TABLE runs(hash TEXT PRIMARY KEY,intent TEXT NOT NULL UNIQUE,sid TEXT UNIQUE,
+            state TEXT NOT NULL,outcome TEXT NOT NULL,started_ns INTEGER NOT NULL,
+            hold INTEGER NOT NULL,seconds INTEGER,actual INTEGER);
+        CREATE TABLE evidence(hash TEXT PRIMARY KEY,pytest_output BLOB NOT NULL,schemas TEXT NOT NULL);
+        CREATE TABLE owner_attestations(hash TEXT PRIMARY KEY,intent TEXT NOT NULL,sid TEXT,prior TEXT NOT NULL,
+            attested_at INTEGER NOT NULL,seconds INTEGER NOT NULL,cost INTEGER NOT NULL,
+            source TEXT NOT NULL CHECK(source='owner-manual'));
+        """)
+        from app.sandbox_ledger import canon,fingerprint
+        p=make_plan(JOB,SHA,3500,30,75000,int(time.time())+600,mode="real",branch="main")
+        h=fingerprint(p)
+        db.execute("INSERT INTO plans VALUES(?,?,'consumed')",(h,canon(p)))
+        db.execute("INSERT INTO runs VALUES(?,?,NULL,'unknown','create_failed',?,?,NULL,NULL)",
+                   (h,INTENT,time.time_ns(),75000))
+        db.commit()
+    path.chmod(0o600)
+    with closing(Ledger(tmp_path,mode="real")) as ledger:
+        assert ledger.run(h)["hold"]==75000 and ledger.read(h)==p
+        new=plan(ledger)
+        with pytest.raises(Denied,match="unsettled"):
+            ex.execute(ledger,factory(),new)
+        assert not calls() and ledger.run(new) is None
+        assert ledger.attest_stopped(h,1,confirm=True)["hold"]==0
+        assert ledger.db.execute("SELECT cap FROM budget").fetchone()[0]==870000
+
+
+def test_review_10_create_stdout_and_name_agree(tmp_path,setup):
+    _,_,factory,calls=setup
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h=plan(ledger)
+        assert ex.execute(ledger,factory(),h)["exit_code"]==0
+        create=next(c["args"] for c in calls() if verb(c)=="create")
+        assert "shell" not in create
+
+
+@pytest.mark.parametrize("case",["create-id-mismatch","create-invalid-output"])
+def test_review_10_create_stdout_mismatch_never_runs(tmp_path,setup,case):
+    _,_,factory,calls=setup
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        r=ex.execute(ledger,factory(case),plan(ledger))
+        assert r["exit_code"]==6 and r["stop_confirmed"]
+        assert not any(verb(c)=="exec" for c in calls())
+        assert all(c["args"][3]==SID for c in calls() if verb(c)=="stop")
+
+
+def actual_running():
+    d=OBSERVED|dict(state="running", image=sx.IMAGE_REF,expires_at="2026-12-27T00:00:00Z")
+    del d["agent"]
+    del d["ttl_paused"]
+    return d
+
+
+def test_review_11_actual_running_schema():
+    i=wire.inspect(json.dumps(actual_running()).encode(),expected=SID)
+    assert i.state=="running" and i.image==sx.IMAGE_REF and i.ttl_paused is None
+    for value in (True,1,None):
+        with pytest.raises(wire.Uncertain):
+            wire.inspect(json.dumps(actual_running()|{"ttl_paused":value}).encode(),expected=SID)
+    d=dict(id=SID,stopped=False,ttl_paused=False,no_deadline=False,expires_at="2026-12-27T00:00:00Z",
+           expires_in_seconds=42,max_remaining_seconds=3600)
+    assert wire.ttl(json.dumps(d).encode(),expected=SID).expires_at is not None
+    with pytest.raises(wire.Uncertain):
+        wire.ttl(json.dumps(d|{"no_deadline":True}).encode(),expected=SID)
+
+
+def test_review_12_actual_44_second_stop_and_transient_read_error(tmp_path,setup,monkeypatch):
+    from app.sandbox_driver import Receipt
+    _,_,factory,_=setup
+    d=factory()
+    now=_virtual_cleanup(monkeypatch)
+    monkeypatch.setattr(ex,"STOP_SECONDS",sx.STOP_SECONDS)
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h,intent=_unknown_run(ledger)
+        monkeypatch.setattr(d,"stop",lambda sid:None)
+        samples=[]
+        def inspect(sid):
+            assert sid==SID
+            samples.append(now[0])
+            if len(samples)==3: raise TimeoutError
+            return Receipt(intent,SID,"stopped" if now[0]>=144 else "stopping")
+        monkeypatch.setattr(d,"inspect",inspect)
+        r=ex.reconcile(ledger,d,h)
+        assert r["stop_confirmed"] and 144<=now[0]<=220
+        assert sx.STOP_SECONDS==120 and sx.CLEANUP_RESERVE_SECONDS>=120
+        assert sx.SbxDriver(d.binary,d.home,control_seconds=20).control_seconds==20
+
+
+@pytest.mark.parametrize("case",["reject-local-login","reject-local-flags"])
+def test_review_13_proven_rejected_create_releases_hold(tmp_path,setup,case):
+    _,_,factory,calls=setup
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h=plan(ledger)
+        r=ex.execute(ledger,factory(case),h)
+        assert r["outcome"]=="create_rejected" and r["held_microusd"]==0 and r["actual_estimate_microusd"]==0
+        assert not any(verb(c)=="stop" for c in calls())
+        inspected=[c["args"][3] for c in calls() if verb(c)=="inspect"]
+        assert inspected==["sys019-"+ledger.run(h)["intent"]]
+
+
+@pytest.mark.parametrize("case",["reject-local-uncertain","reject-local-substring"])
+def test_review_13_ambiguous_create_retains_hold(tmp_path,setup,case):
+    _,_,factory,_=setup
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h=plan(ledger)
+        r=ex.execute(ledger,factory(case),h)
+        assert r["exit_code"]==7 and r["held_microusd"]==150000
+
+
+def test_review_13_zero_attestation_only_without_id(tmp_path,setup):
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        h,intent=_unknown_run(ledger)
+        with pytest.raises(Denied):
+            ledger.attest_stopped(h,0,confirm=True)
+        # Simulate a second pre-existing no-ID unknown row; no migration or
+        # automatic release. Only the owner can attest zero.
+        ledger.db.execute("UPDATE runs SET sid=NULL WHERE hash=?",(h,))
+        _,_,factory,_=setup
+        result=ex.reconcile(ledger,factory("reject-local-flags"),h)
+        assert result["held_microusd"]==150000 and result["exit_code"]==7
+        r=ledger.attest_stopped(h,0,confirm=True)
+        assert r["actual"]==r["seconds"]==r["hold"]==0
+
+
+def test_real_short_plan_cannot_spend_before_cleanup_budget(tmp_path,setup):
+    _,_,factory,calls=setup
+    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+        p=make_plan(JOB,SHA,3500,1,75000,int(time.time())+600,mode="real",branch="main")
+        h=ledger.save(p);ledger.approve(h)
+        with pytest.raises(Denied,match="too_short_for_real_cleanup"):
+            ex.execute(ledger,factory(),h)
+        assert ledger.run(h) is None and not calls()
+        assert ledger.read(h)==p

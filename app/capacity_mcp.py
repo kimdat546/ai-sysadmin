@@ -289,9 +289,12 @@ def _fetch_locked(u, state_path, keychain, post, clock):
     if state is not None:
         if not isinstance(state, dict) or type(state.get("after")) is not int or state["after"] < 0:
             raise Unavailable("invalid_cache")
-        # Older clients persisted unbounded 429 deadlines. Shorten once under lock.
-        if state.get("status") == "rate_limited" and state["after"] > now + MAX_RETRY:
-            state = {"after": now + MAX_RETRY, "status": "rate_limited"}
+        # Clock rollback (or an older unbounded 429 deadline) must not
+        # indefinitely block any cache state. Keep its contents/status and
+        # shorten once under this endpoint's lock.
+        window = MAX_RETRY if state.get("status") == "rate_limited" else WAIT
+        if state["after"] > now + window:
+            state["after"] = now + window
             _write(state_path, state)
         if now < state["after"]:
             if "report" in state:
