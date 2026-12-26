@@ -8,6 +8,7 @@ import stat
 from typing import Literal, Protocol
 
 REPO = "kimdat546/ai-sysadmin"
+BRANCHES = ("main", "feat/e480-pilot")
 COMMAND = ("python", "-m", "pytest", "-W", "error")
 SCENARIOS = ("success", "job_failed", "timeout", "interrupt", "create_uncertain",
              "stop_failed", "unknown_state", "too_much_output")
@@ -19,6 +20,7 @@ class Spec:
     commit: str
     argv: tuple[str, ...] = COMMAND
     env: tuple = ()
+    branch: str = "feat/e480-pilot"
 
 
 @dataclass(frozen=True)

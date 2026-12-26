@@ -11,7 +11,7 @@ from uuid import uuid4
 from hashlib import sha256
 
 from app import placement_priority as placement
-from app.sandbox_driver import REPO
+from app.sandbox_driver import REPO, BRANCHES
 from app.sandbox_sbx import SBX_VERSION, IMAGE_REF, PLATFORM, NETWORK
 
 JOB = "repo-pytest"
@@ -38,7 +38,7 @@ def fingerprint(plan):
     return sha256(canon(plan).encode()).hexdigest()
 
 
-def make_plan(job, commit, ram_mb, minutes, cap, expires_at, *, nonce=None, mode="fixture"):
+def make_plan(job, commit, ram_mb, minutes, cap, expires_at, *, nonce=None, mode="fixture", branch=None):
     if job != JOB or not exact_hex(commit, 40):
         raise Denied("job_or_commit_invalid")
     if not (positive(minutes, 60) and positive(ram_mb, 10**9) and
@@ -59,7 +59,9 @@ def make_plan(job, commit, ram_mb, minutes, cap, expires_at, *, nonce=None, mode
                 estimate_microusd=cost, cap_microusd=cap, expires_at=expires_at,
                 nonce=uuid4().hex if nonce is None else nonce)
     if mode == "real":
-        plan.update(version=2, driver="sbx-real-locked", sbx_version=SBX_VERSION,
+        if branch not in BRANCHES:
+            raise Denied("approved_branch_required")
+        plan.update(version=3, driver="sbx-real", branch=branch, sbx_version=SBX_VERSION,
                     image_ref=IMAGE_REF, platform=PLATFORM, network=list(NETWORK),
                     network_policy="account-allow-all", on_timeout="stop")
     return plan
@@ -103,6 +105,8 @@ class Ledger:
                         outcome TEXT NOT NULL, started_ns INTEGER NOT NULL, hold INTEGER NOT NULL,
                         seconds INTEGER, actual INTEGER)""")
                     if mode == "real":
+                        self.db.execute("""CREATE TABLE IF NOT EXISTS evidence(
+                            hash TEXT PRIMARY KEY, pytest_output BLOB NOT NULL, schemas TEXT NOT NULL)""")
                         self.db.execute("""CREATE TABLE IF NOT EXISTS owner_attestations(
                             hash TEXT PRIMARY KEY, intent TEXT NOT NULL, sid TEXT, prior TEXT NOT NULL,
                             attested_at INTEGER NOT NULL, seconds INTEGER NOT NULL, cost INTEGER NOT NULL,
@@ -144,7 +148,7 @@ class Ledger:
             os.close(fd)
 
     def save(self, plan):
-        if plan.get("driver") != ("fixture-only" if self.mode == "fixture" else "sbx-real-locked"):
+        if plan.get("driver") != ("fixture-only" if self.mode == "fixture" else "sbx-real"):
             raise Denied("ledger_plan_mode_mismatch")
         h = fingerprint(plan)
         self.db.execute("INSERT INTO plans VALUES(?,?,'proposed')", (h, canon(plan)))
@@ -164,7 +168,7 @@ class Ledger:
             raise Denied("plan_digest_mismatch")
         try:
             expected = make_plan(p["job"], p["commit"], p["ram_mb"], p["max_minutes"],
-                                 p["cap_microusd"], p["expires_at"], nonce=p["nonce"], mode=self.mode)
+                                 p["cap_microusd"], p["expires_at"], nonce=p["nonce"], mode=self.mode, branch=p.get("branch"))
         except (KeyError, ValueError, TypeError):
             raise Denied("plan_fields_mismatch") from None
         if canon(p) != canon(expected):

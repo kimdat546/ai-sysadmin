@@ -89,6 +89,7 @@ if verb=="create":
 if not state.exists(): sys.exit(1)
 data=json.loads(state.read_text())
 if verb=="inspect":
+    if case=="unknown-inspect" and data["state"]=="running": data.update(state="alien",future_count="do-not-save-this")
     if case=="not-found": sys.exit(1)
     if case=="bad-json": print("{{"); sys.exit(0)
     if case=="duplicate-json": print('{"id":"sbx_other","id":"'+sid+'"}'); sys.exit(0)
@@ -114,6 +115,7 @@ elif verb=="stop":
     print("stop request submitted")
 elif verb=="exec":
     assert args[3]=="--workdir" and args[5]==sid and data["state"]=="running"
+    if case=="outside" and "merge-base" in args: sys.exit(1)
     if case=="exec125": sys.exit(125)
     if case=="exec127": sys.exit(127)
     if case=="combined-work-output" and args[6:8]!=["python","-c"]: print("x"*34000)
@@ -121,7 +123,7 @@ elif verb=="exec":
         print("3.12/x86_64" if case=="wrong-python" else "3.13/aarch64" if case=="wrong-arch" else "3.13/x86_64")
     if args[-2:]==["rev-parse","HEAD"]: print(("b" if case=="commit-mismatch" else "a")*40)
     if args[-4:]==["python","-m","pytest","-W"]: raise AssertionError
-    if args[-5:]==["python","-m","pytest","-W","error"] and case=="job-fail": sys.exit(1)
+    if args[-5:]==["python","-m","pytest","-W","error"] and case=="job-fail": print("FAILED test_example.py::test_fail",file=sys.stderr); sys.exit(1)
 else: raise AssertionError(verb)
 '''
 
@@ -157,7 +159,7 @@ def assert_reaped_or_zombie(pid):
 
 
 def plan(ledger, *, mode="real", cap=150000):
-    p=make_plan(JOB,SHA,4000,30,cap,int(time.time())+600,mode=mode)
+    p=make_plan(JOB,SHA,4000,30,cap,int(time.time())+600,mode=mode,branch="feat/e480-pilot" if mode=="real" else None)
     h=ledger.save(p)
     ledger.approve(h)
     return h
@@ -193,9 +195,10 @@ def test_complete_real_driver_using_fixture_executable(tmp_path,setup,monkeypatc
                 env.pop("__CF_USER_TEXT_ENCODING",None)
             assert env == {"HOME":str(home),"LANG":"C","LC_ALL":"C","PATH":"/usr/bin:/bin"}
         commands=[v["args"][6:] for v in c if verb(v)=="exec"]
-        assert commands == [["python","-c",sx.GUEST_CHECK],["git","init",sx.WORKDIR],["git","-c","credential.helper=","fetch","--depth=1","--no-tags",
-                      "https://github.com/kimdat546/ai-sysadmin.git", SHA],
-                    ["git","checkout","--detach","FETCH_HEAD"],["git","rev-parse","HEAD"],
+        assert commands == [["python","-c",sx.GUEST_CHECK],["git","init",sx.WORKDIR],["git","-c","credential.helper=","fetch","--no-tags",
+                      "https://github.com/kimdat546/ai-sysadmin.git", "refs/heads/feat/e480-pilot"],
+                    ["git","merge-base","--is-ancestor",SHA,"FETCH_HEAD"],
+                    ["git","checkout","--detach",SHA],["git","rev-parse","HEAD"],
                     ["python","-m","pip","--isolated","install","--disable-pip-version-check",
                       "--require-hashes","--only-binary=:all:","--no-deps",
                       "--index-url","https://pypi.org/simple","-r","requirements-linux-py313.lock"],
@@ -359,7 +362,7 @@ def test_mode_separation_and_cli_lock(tmp_path,setup,capsys):
         rh=plan(real)
         assert h!=rh and fixture.read(h)["driver"]=="fixture-only"
         p=real.read(rh)
-        assert p["driver"]=="sbx-real-locked" and p["image_ref"]==sx.IMAGE_REF
+        assert p["driver"]=="sbx-real" and p["branch"]=="feat/e480-pilot" and p["image_ref"]==sx.IMAGE_REF
         assert p["network_policy"]=="account-allow-all"
         assert real.path != fixture.path
         with pytest.raises(Denied,match="mode_mismatch"):
@@ -369,30 +372,30 @@ def test_mode_separation_and_cli_lock(tmp_path,setup,capsys):
                 ex.execute(real,fake,rh)
         for extra in ([],["--fixture","success"]):
             assert ex.main(["--dir",str(tmp_path),"--mode","real","run","--digest",rh]+extra)==2
-            assert "sbx_driver_locked" in capsys.readouterr().out
+            assert "real_ledger_directory_fixed" in capsys.readouterr().out
         assert not calls() and real.run(rh) is None
         assert real.db.execute("SELECT approval FROM plans WHERE hash=?",(rh,)).fetchone()[0]=="approved"
 
 
 def test_owner_attestation_only_unknown_exact_digest(tmp_path,setup,capsys):
     _,_,factory,calls=setup
-    with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+    with closing(Ledger(ex.real_directory(tmp_path, sys.platform),mode="real",total=300000)) as ledger:
         h=plan(ledger)
         with pytest.raises(Denied):
             ledger.attest_stopped(h,1,confirm=True)
         assert ex.execute(ledger,factory("stop-error"),h)["held_microusd"]==150000
         before=len(calls())
-        args=["--dir",str(tmp_path),"--mode","real","attest-stopped","--digest",h,"--seconds","7200"]
-        assert ex.main(args)==2
+        args=["--mode","real","attest-stopped","--digest",h,"--seconds","7200"]
+        assert ex.main(args,account_home=tmp_path)==2
         assert ledger.run(h)["hold"]==150000
-        assert ex.main(args+["--confirm-owner-stopped"])==8
+        assert ex.main(args+["--confirm-owner-stopped"],account_home=tmp_path)==8
         out=json.loads(capsys.readouterr().out.splitlines()[-1])
         assert out["settlement_source"]=="owner-manual" and not out["stop_confirmed"]
         assert out["owner_attested_stopped"] is True and out["actual_estimate_microusd"]==560000
         row=ledger.db.execute("SELECT * FROM owner_attestations").fetchone()
         assert row["source"]=="owner-manual" and row["hash"]==h and row["seconds"]==7200
         assert ledger.run(h)["hold"]==0
-        assert ex.main(args+["--confirm-owner-stopped"])==2
+        assert ex.main(args+["--confirm-owner-stopped"],account_home=tmp_path)==2
         assert ledger.db.execute("SELECT COUNT(*) FROM owner_attestations").fetchone()[0]==1
         with pytest.raises(Denied,match="total_budget"):
             ex.execute(ledger,factory(),plan(ledger))
@@ -452,3 +455,166 @@ def test_explicit_owner_home_mode(setup):
         with pytest.raises(sx.DriverFailure,match="owner_home_required"):
             sx.SbxDriver(binary,home)
     home.chmod(0o700)
+
+def test_live_guards_before_io(tmp_path, monkeypatch, capsys):
+    # Neither a fake --dir nor HOME/XDG or an environment "unlock" is authority.
+    home = tmp_path / "user home"
+    monkeypatch.setenv("HOME", str(tmp_path / "other"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("SBX_CONFIRM_REAL", "1")
+    binary = tmp_path / "program"
+    binary.write_text("#!/bin/sh\nexit 125\n")
+    binary.chmod(0o700)
+    for cmd in ("run", "reconcile"):
+        common = ["--mode","real",cmd,"--digest",SHA]
+        flags = ["--confirm-real", "--sbx", str(binary), "--owner-home", str(home)]
+        for bad in [flags[1:],flags[:1]+flags[3:],flags[:3],flags[:4]+["relative"],
+                    [*flags[:2],"bin",*flags[3:]],flags+["--fixture","success"]]:
+            assert ex.main(common+bad,account_home=home) == 2
+            assert not home.exists()
+            capsys.readouterr()
+    for cmd in ("init","pending"):
+        a=["--dir",str(tmp_path/"other-ledger"),"--mode","real",cmd]
+        if cmd=="init": a+=["--total-cap-microusd","500"]
+        assert ex.main(a,account_home=home)==2
+    assert not (tmp_path/"other-ledger").exists()
+    assert str(ex.real_directory(home,"darwin")).endswith("Library/Application Support/ai-sysadmin")
+    assert str(ex.real_directory(home,"linux")).endswith(".local/state/ai-sysadmin")
+
+
+@pytest.mark.parametrize("case,expected", [("success",0),("outside",9),("job-fail",1),
+                         ("unknown-inspect",6),("bad-ttl",6),("stop-error",7)])
+def test_live_cli_fake_executable(setup, case, expected, capsys):
+    home,binary,factory,calls=setup
+    (home/"case").write_text(case)
+    def cli(*argv):
+        rc=ex.main(["--mode","real",*argv],account_home=home)
+        return rc,json.loads(capsys.readouterr().out)
+    assert cli("init","--total-cap-microusd","870001")[0]==2
+    assert cli("init","--total-cap-microusd","800000")[0]==0
+    assert cli("init","--total-cap-microusd","870000")[0]==2
+    root=ex.real_directory(home,sys.platform)
+    assert root.stat().st_mode&0o777==0o700
+    assert next(root.glob("*.sqlite")).stat().st_mode&0o777==0o600
+    a=("plan","--job","repo-pytest","--commit",SHA,"--minutes","30","--ram-mb","4000",
+       "--cap-microusd","150000","--expires-in","600")
+    assert cli(*a)[0]==2
+    # Different branch, same nonce and other fields: owner approval changes.
+    rc,p=cli(*a,"--branch","main")
+    assert rc==0 and p["plan"]["branch"]=="main"
+    from app.sandbox_ledger import fingerprint
+    assert fingerprint(p["plan"] | {"branch":"feat/e480-pilot"})!=p["digest"]
+    flags=("--confirm-real","--owner-home",str(home),"--sbx",str(binary))
+    d=("--digest",p["digest"])
+    assert cli("run",*d,*flags)[0]==2
+    assert not calls()
+    assert cli("approve",*d)[0]==0
+    rc,result=cli("run",*d,*flags)
+    assert rc==expected and result["stop_confirmed"] is (expected!=7)
+    assert result["held_microusd"]==(150000 if expected==7 else 0)
+    assert cli("run",*d,*flags)[0]==2
+    ev=cli("evidence",*d)[1]
+    if case=="job-fail":
+        assert "test_example.py::test_fail" in ev["pytest_output"]
+    else:
+        assert not ev["pytest_output"]
+    assert len(ev["pytest_output"].encode())<=65536
+    if case in ("bad-ttl","unknown-inspect"):
+        assert any(verb(c)=="stop" for c in calls())
+        assert not any(verb(c)=="exec" for c in calls())
+        if case=="unknown-inspect":
+            assert ev["response_schema"]["inspect"]["future_count"]=="str"
+        else:
+            assert ev["response_schema"]["ttl"]["expires_at"]=="str"
+        assert "do-not-save-this" not in str(ev)
+    if case in ("outside","success"):
+        args=[c["args"][6:] for c in calls() if verb(c)=="exec"]
+        assert next(a for a in args if "fetch" in a)[-1]=="refs/heads/main"
+        assert ["git","merge-base","--is-ancestor",SHA,"FETCH_HEAD"] in args
+        if case=="outside":
+            assert not any("checkout" in a or "pip" in a or "pytest" in a for a in args)
+    if expected==7:
+        assert result["recorded_work_outcome"]=="success"
+        assert result["action"] and result["manual_stop"]
+        (home/"case").write_text("success")
+        last=len(calls())
+        assert cli("reconcile",*d,*flags)[1]["stop_confirmed"]
+        assert not any(verb(c) in ("exec","create") for c in calls()[last:])
+
+@pytest.mark.parametrize("branch", ["fork/main", "HEAD", "-x", "refs/pull/3/head", "../main", None])
+def test_unapproved_branch_refused(branch):
+    with pytest.raises(Denied,match="approved_branch_required"):
+        make_plan(JOB,SHA,4000,30,150000,int(time.time())+600,mode="real",branch=branch)
+
+
+@pytest.mark.parametrize("signum,code", [(signal.SIGINT,130),(signal.SIGALRM,124)])
+def test_interruption_after_create_stops_and_settles(tmp_path,setup,signum,code):
+    home,_,factory,calls=setup
+    driver=factory("hang-exec",secs=4)
+    cancelled=threading.Event()
+    def signal_when_ready():
+        for _ in range(1000):
+            if cancelled.wait(.01):
+                return
+            if (home/"child-pid").is_file():
+                os.kill(os.getpid(),signum)
+                return
+    t=threading.Thread(target=signal_when_ready)
+    old=signal.signal(signal.SIGINT,signal.default_int_handler)
+    try:
+        with closing(Ledger(tmp_path,mode="real",total=300000)) as ledger:
+            h=plan(ledger)
+            t.start()
+            r=ex.execute(ledger,driver,h)
+            assert r["exit_code"]==code and r["stop_confirmed"] and r["held_microusd"]==0
+            assert [verb(c) for c in calls()][-2:]==["stop","inspect"]
+    finally:
+        cancelled.set()
+        if t.ident is not None: t.join()
+        signal.signal(signal.SIGINT,old)
+
+
+def test_git_ancestry_uses_fetched_branch_history(tmp_path,setup,monkeypatch):
+    """Exercise driver's actual Git argv on a tiny local graph, never a network URL."""
+    repo=tmp_path/"source repo"
+    repo.mkdir()
+    guest=tmp_path/"guest repo"
+    def git(*args,cwd=repo):
+        return subprocess.run(["git",*args],cwd=cwd,capture_output=True,check=True).stdout.decode().strip()
+    git("init","-b","main")
+    def commit(label):
+        git("-c","user.name=Fixture","-c","user.email=fixture@invalid",
+            "commit","--allow-empty","-m",label)
+        return git("rev-parse","HEAD")
+    ancestor=commit("ancestor")
+    git("branch","fork-only")
+    commit("main tip")
+    git("switch","fork-only")
+    outside=commit("other tip")
+    _,_,factory,_=setup
+    for i,(sha,accept) in enumerate([(ancestor,True),(outside,False)]):
+        path=guest.with_name(f"guest repo {i}")
+        d=factory()
+        receipt=d.create(INTENT,"medium",1800,on_timeout="stop")
+        original=d._call
+        invoked=[]
+        def local(args,**kw):
+            if args[0]=="exec" and args[4]=="git":
+                argv=list(args[4:])
+                if "fetch" in argv:
+                    assert argv[-2:] == ["https://github.com/kimdat546/ai-sysadmin.git", "refs/heads/main"]
+                    argv[-2]=str(repo)
+                if "init" in argv: argv[-1]=str(path)
+                invoked.append(tuple(argv))
+                proc=subprocess.run(argv,cwd=path if path.exists() else tmp_path,capture_output=True)
+                return proc.returncode,proc.stdout
+            return original(args,**kw)
+        monkeypatch.setattr(d,"_call",local)
+        job=Spec("kimdat546/ai-sysadmin",sha,branch="main")
+        if accept:
+            assert d.run(receipt.sandbox_id,job,lambda _:None)==0
+            assert git("rev-parse","HEAD",cwd=path)==ancestor
+        else:
+            with pytest.raises(sx.UntrustedCommit):
+                d.run(receipt.sandbox_id,job,lambda _:None)
+            assert not any("checkout" in a for a in invoked)

@@ -44,6 +44,24 @@ def _object(raw, keys):
     return data
 
 
+def shape(raw):
+    """Only top-level schema, bounded; no provider values or nested keys."""
+    try:
+        d = _object(raw, ())
+    except Uncertain:
+        return {"<unparsed>": "unknown"}
+    return {k: type(v).__name__ for k, v in list(d.items())[:64]
+            if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,62}", k)}
+
+
+def identity(raw, expected):
+    d = _object(raw, ("name", "id"))
+    sid, name = sandbox_id(d["id"]), d["name"]
+    if type(name) is not str or not NAME.fullmatch(name) or expected not in (sid, name):
+        raise Uncertain()
+    return name, sid
+
+
 def _integer(value):
     if type(value) is not int or not 0 < value <= 2**31-1:
         raise Uncertain()

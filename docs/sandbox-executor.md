@@ -1,19 +1,55 @@
-# SYS-019 · Chạy test trong sandbox giả
+# SYS-019 · Chạy pytest có phê duyệt trên Docker Sandbox
 
-**Không mở dịch vụ.** CLI vẫn không có đường chạy Docker thật. Không gọi MCP,
-không truyền token, mount hay lệnh shell của người dùng. Driver fixture trả
-kết quả mô phỏng; “success” không có nghĩa là đã chạy pytest trong Docker.
-`LockedSbx` vẫn từ chối cả năm phương thức. Bước 2 thêm adapter subprocess
-`SbxDriver` chưa nối vào CLI: mọi test của adapter gọi **executable giả**, không
-gọi binary sbx thật. Không chọn fixture, hoặc chọn chế độ real với run/reconcile,
-đều bị từ chối.
+Mặc định fixture: không mạng, không tốn credit, không có nghĩa đã chạy pytest thật.
+Chỉ lệnh real có đủ cờ bên dưới mới được gọi driver. PR chỉ test bằng executable giả.
+Không đọc MCP, không mount thư mục host, không nhận lệnh shell tùy ý.
+
+## Lượt thật trên Mac (chỉ chủ chạy sau merge)
+
+Trong checkout tin cậy đã cập nhật, chọn Python của project. Lấy SHA từ nhánh
+đã review; không thử SHA của một PR chưa nằm trên nhánh cho phép. Các biến shell
+dưới đây chỉ để trích dẫn đường dẫn; chúng không tự mở khóa CLI.
+
+```sh
+real() { python -m app.sandbox_executor --mode real "$@"; }
+SBX=$(python -c 'import shutil,pathlib; print(pathlib.Path(shutil.which("sbx")).resolve())')
+OWNER_HOME=$(python -c 'import pwd,os,pathlib; print(pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir).resolve())')
+SHA=$(git rev-parse --verify 'refs/remotes/origin/feat/e480-pilot^{commit}')
+real init --total-cap-microusd 870000
+real plan --job repo-pytest --branch feat/e480-pilot --commit "$SHA" --ram-mb 4000 --minutes 30 --cap-microusd 150000 --expires-in 600
+# Đọc commit, nhánh, chi phí và hạn trên plan rồi mới nhập digest:
+read -r DIGEST
+real approve --digest "$DIGEST"
+real run --digest "$DIGEST" --sbx "$SBX" --owner-home "$OWNER_HOME" --confirm-real
+real evidence --digest "$DIGEST"
+```
+
+Xem `outcome`, `recorded_work_outcome`, `stop_confirmed`, `held_microusd`, `actual_estimate_microusd`,
+`exit_code`; 1 USD = 1.000.000 micro-USD. Nếu chưa xác minh dừng (7), không
+phê duyệt/chạy lại. Dùng các lệnh sau, giữ nguyên khoản giữ khi chưa chắc chắn:
+
+```sh
+real pending
+real reconcile --digest "$DIGEST" --sbx "$SBX" --owner-home "$OWNER_HOME" --confirm-real
+```
+
+Reconcile chỉ tra/stop/inspect, không tạo sandbox hay chạy pytest. Khi có ID
+đúng, xem `manual_stop`; không dừng theo tên suy đoán. Bằng chứng kết quả
+pytest nằm trong SQLite riêng của chủ; không đưa lên Slack hay repo. Nếu
+inspect/ttl khác dự kiến, xem `response_schema` (tên và kiểu trường, không
+có giá trị); thiếu bằng chứng sở hữu thì giữ hold, không tác động sandbox khác.
+Sai nhánh/không chứng minh được ancestry: mã 9. Lỗi lưu bằng chứng sau khi đã
+chạy thành công: mã 10. Đĩa hỏng hoặc tiến trình chết trước khi lưu có thể mất
+output. Xóa/sao chép sổ sẽ phá giả định một chủ/một sổ; đây không phải hard
+cap từ Docker.
+
 Bộ tư vấn cũ không tạo kế hoạch, không duyệt, vẫn trả `execution_authorized: false`.
 
 ## Kế hoạch và duyệt
 
 Chỉ việc `repo-pytest`: repo công khai cố định `kimdat546/ai-sysadmin`, commit
 đúng 40 ký tự hex thường, argv cố định `python -m pytest -W error`, env trống.
-Không cho nhập URL, tên branch, tệp riêng, biến môi trường hoặc mã lệnh.
+Chỉ chấp nhận nhánh main hoặc feat/e480-pilot. Không cho nhập URL, tệp riêng, biến môi trường hoặc mã lệnh.
 Driver giả không fetch, nên **không** xác nhận SHA tồn tại trên GitHub.
 Kế hoạch niêm phong cả repo, job, commit, RAM, cỡ máy, số vCPU, thời lượng 1–60
 phút, dự toán, trần riêng, thời điểm hết hạn UTC (Unix seconds), nguồn fixture,
@@ -41,7 +77,7 @@ nhau. Khóa shared/exclusive như [gateway](../app/gateway.py); khi còn lượt
 | proposed → approved | Lập kế hoạch rồi chủ duyệt chính xác digest. | Hết hạn, sai digest, chưa duyệt: từ chối trước khi tạo. |
 | intent | Cùng một `BEGIN IMMEDIATE`: kiểm hạn, tiêu duyệt, kiểm tổng tiền đã ghi + đang giữ, giữ **trần** lượt, ghi nonce tạo mới. Commit trước khi gọi driver. | Thiếu tiền thì rollback cả giao dịch. Khi chết, tra biên nhận **đúng nonce**; không chạy lại. |
 | created → running | Chỉ ghi ID hợp lệ từ biên nhận có đúng nonce. Yêu cầu TTL phía provider và `on_timeout=stop` khi tạo; đồng hồ monotonic và watchdog SIGALRM cục bộ phủ cả tạo lẫn việc. | Mất phản hồi khi tạo: không gọi create lần hai. Có biên nhận đúng thì chỉ dừng, không chạy việc; chưa chứng minh được ID thì giữ tiền. |
-| stopping | Dù test đậu, rớt, hết giờ, Ctrl-C hay vượt 64 KiB stdout+stderr, luôn thử dừng. Không giữ nội dung output. | Stop được nhận chưa phải đã dừng. Kiểm inspect khớp nonce **và ID**; đợi hữu hạn nếu đang stopping. Stop lỗi vẫn đọc lại. |
+| stopping | Dù test đậu, rớt, hết giờ, Ctrl-C hay vượt 64 KiB stdout+stderr, luôn thử dừng. Chỉ lưu stdout/stderr hữu hạn của bước pytest. | Stop được nhận chưa phải đã dừng. Kiểm inspect khớp nonce **và ID**; đợi hữu hạn nếu đang stopping. Stop lỗi vẫn đọc lại. |
 | settled | Chỉ nhả khoản giữ khi xác nhận đúng ID stopped và ghi được số giây. | Đối chiếu lại idempotent, không chạy lại, không tính thêm. |
 | unknown / clock_unknown | Giữ nguyên khoản giữ; in mã lỗi riêng. | Dùng `pending` để tìm digest, `reconcile --digest … --fixture success` sau khi tiến trình khác đã thoát. Không dừng tùy ý theo tên/danh sách; không coi “not found” là đã dừng. |
 
@@ -68,12 +104,12 @@ nhưng **ID mô phỏng không bao giờ được dùng trên Mac thật**. Nế
 
 ## CLI Docker: đọc tài liệu và --help do chủ cung cấp, chưa chạy
 
-Đối chiếu **24/12/2026** và kết quả --help phiên bản **v0.57.0** do chủ cung cấp. Bảng này dành cho PR live sau, **không phải yêu cầu
+Đối chiếu **24/12/2026** và kết quả --help phiên bản **v0.57.0** do chủ cung cấp. Bảng này nêu các giới hạn khi chạy thật, **không phải yêu cầu
 tạo tài nguyên/chi credit bây giờ**. Với bản đang cài chỉ kiểm phiên bản/`--help`;
 chỉ làm thử vòng đời khi chủ duyệt riêng. `<ID>` phải lấy từ biên nhận của chính
 lượt tạo, không dùng tên tương tự.
 
-| Việc | Tài liệu nói gì | Còn phải kiểm trên Mac rồi mới mở driver |
+| Việc | Tài liệu nói gì | Còn phải kiểm trên Mac |
 |---|---|---|
 | Tạo | [Cloud usage](https://docs.docker.com/sandboxes-cli/cloud/usage/), [lifetimes](https://docs.docker.com/sandboxes-cli/cloud/lifetimes/): `sbx --cloud create` hỗ trợ `--type`, `--ttl`, `--on-timeout stop` cho sandbox có thể resume. | `sbx --cloud create --help`; kiểm template shell tối thiểu không tự mount thư mục, không mang secret/credential/policy của host; xác minh ID máy đọc được, cỡ máy, TTL thực và xử lý khi tạo xong nhưng mất phản hồi. Chưa thấy hợp đồng idempotency/biên nhận tra theo nonce. Riêng bước 2 dùng tên chính xác `sys019-<nonce 128 bit>` do sổ sinh trước create; đọc lại đúng tên và ID. Không dò danh sách, so tên một phần, hay gọi create lại. |
 | Xem | [Inspect / list](https://docs.docker.com/sandboxes-cli/cloud/usage/#list-and-inspect-sandboxes): `sbx --cloud inspect <ID> --format json`; [TTL](https://docs.docker.com/reference/cli/sbx/ttl/): `sbx --cloud ttl <ID>`. | `inspect --help`, `ttl --help`; kiểm trường ID, trạng thái, TTL/on-timeout, quyền tài khoản; không suy stopped từ việc ID biến mất. |
@@ -87,7 +123,7 @@ rõ. Không dùng chung phê duyệt, budget/receipt hay adapter với gateway h
 đọc số liệu MCP mẫu. Xem thêm [nguồn giá](placement-limits.md).
 
 
-## Bước 2: driver sbx chưa mở (24/12/2026)
+## Driver sbx v0.57.0
 
 ### Image, mạng, lệnh cố định
 
@@ -121,8 +157,9 @@ việc không tiêm credential vào sandbox tạo mới.
 <SBX_ABS> --no-input --cloud ttl <ID> --format json
 <SBX_ABS> --no-input --cloud exec --workdir /tmp <ID> python -c "import platform,sys; print(f'{sys.version_info.major}.{sys.version_info.minor}/{platform.machine()}')"
 <SBX_ABS> --no-input --cloud exec --workdir /tmp <ID> git init /tmp/sys019-repo
-<SBX_ABS> --no-input --cloud exec --workdir /tmp/sys019-repo <ID> git -c credential.helper= fetch --depth=1 --no-tags https://github.com/kimdat546/ai-sysadmin.git <SHA40>
-<SBX_ABS> --no-input --cloud exec --workdir /tmp/sys019-repo <ID> git checkout --detach FETCH_HEAD
+<SBX_ABS> --no-input --cloud exec --workdir /tmp/sys019-repo <ID> git -c credential.helper= fetch --no-tags https://github.com/kimdat546/ai-sysadmin.git refs/heads/<BRANCH>
+<SBX_ABS> --no-input --cloud exec --workdir /tmp/sys019-repo <ID> git merge-base --is-ancestor <SHA40> FETCH_HEAD
+<SBX_ABS> --no-input --cloud exec --workdir /tmp/sys019-repo <ID> git checkout --detach <SHA40>
 <SBX_ABS> --no-input --cloud exec --workdir /tmp/sys019-repo <ID> git rev-parse HEAD
 <SBX_ABS> --no-input --cloud exec --workdir /tmp/sys019-repo <ID> python -m pip --isolated install --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps --index-url https://pypi.org/simple -r requirements-linux-py313.lock
 <SBX_ABS> --no-input --cloud exec --workdir /tmp/sys019-repo <ID> python -m pytest -W error
@@ -158,7 +195,7 @@ test repo công khai, không đưa secret/dữ liệu riêng. Plan ghi rõ
 `network_policy: "account-allow-all"`; không giả định hay kiểm một trường
 default-deny trong inspect. Chủ thấy policy của sandbox chỉ đọc khi running;
 chưa kiểm policy tạo mới hoặc credential tự tiêm. Không đổi account,
-không thêm wildcard deny. Trước mở live phải kiểm việc không tự chuyển tiếp
+không thêm wildcard deny. Chủ cần kiểm ở lượt thử thật việc không tự chuyển tiếp
 credential host, không auto-resume trong khoảng race giữa inspect và exec,
 và TTL stop vẫn hoạt động. Chưa có lệnh xem credit còn lại trong bản --help
 chủ đã xem; giữ ngân sách do chủ khai báo, không giả định credit.
@@ -185,25 +222,23 @@ Lỗi stop/readback không tự nhả tiền. Timeout cho mỗi control call ≤
 create và exec chuẩn bị ≤120 giây; riêng pytest có thể sử dụng phần thời
 gian đã duyệt còn lại trừ cleanup 16 giây (và không vượt TTL − 15 giây).
 Watchdog cũ vẫn giới hạn tổng lượt theo plan. Đọc đồng thời stdout và stderr, **cộng chung** tối đa 64 KiB cho
-mỗi subprocess và toàn bộ chuỗi workload exec. Không giữ raw output trong sổ
-hay trả ra lỗi/log. Tạo process group mới, kill cả group và chờ thu hồi khi
+mỗi subprocess và toàn bộ chuỗi workload exec. Chỉ giữ tối đa 64 KiB pytest, không giữ đầu ra thô của provider, Git hoặc pip. Tạo process group mới, kill cả group và chờ thu hồi khi
 timeout, Ctrl-C, quá output hoặc thoát. Test bằng fake executable treo và tạo
 tiến trình con; hoãn xử lý SIGINT/SIGALRM tới khi có handle tiến trình để thu hồi; syscall
 tạo process không có bảo đảm đáp ứng tức thời, và
 driver CLI chết khi yêu cầu đã tới provider vẫn cần lớp TTL/đối chiếu. Không
 bao giờ lấy kill CLI làm bằng chứng sandbox cloud đã dừng.
 
-### Chế độ real vẫn khóa, đối chiếu thủ công
+### Sổ real và xác nhận thủ công
 
-`--mode fixture` mặc định giữ nguyên API và file ledger v1. `--mode real`
-có plan version 2, driver `sbx-real-locked`, pin sbx version, platform,
-image digest, ba hostname yêu cầu, policy account-allow-all, on_timeout và
-các trường cũ trong hash. Plan real tạo trước thay đổi này phải lập/duyệt
-lại vì digest và ý nghĩa mạng khác; chưa có lượt real nào thực thi.
-Tách DB `sandbox-real-v2.sqlite` và khóa `real-workers.lock` riêng; không dùng
-plan/approval/budget fixture cho real. Có thể lập plan và duyệt trên sổ real,
-nhưng chưa có lệnh nào gọi sbx thật: real run và reconcile đều từ chối trước
-khi mở sổ, cả khi cố thêm --fixture. Không có cờ enable-live.
+CLI dùng home theo UID, không dùng HOME/XDG để chọn sổ. Trên macOS dùng
+`~/Library/Application Support/ai-sysadmin/`, trên Linux
+`~/.local/state/ai-sysadmin/`; thư mục 0700, sổ 0600. Mọi lệnh real từ chối
+`--dir`. Sổ/khóa riêng; init lần nữa chỉ nhận cùng cap. Trần thử tối đa
+870.000 micro-USD. Kế hoạch real v3 (`sbx-real`) băm cả nhánh, không tiêu
+duyệt cho plan cũ. Fetch lịch sử của đúng branch đã niêm phong, không shallow,
+không fetch object bằng SHA; chỉ checkout SHA sau khi xác minh nó là tổ tiên
+(hoặc chính tip) của FETCH_HEAD. Không có công tắc môi trường.
 
 Khi **chủ đã kiểm độc lập chắc chắn sandbox của đúng lượt không còn chạy**,
 và biết số giây tính cả bật/dừng, có thể đối chiếu bản ghi unknown/clock_unknown
@@ -230,4 +265,4 @@ Cần kiểm trên Mac sau này với quyền riêng: running inspect/TTL, expir
 tài nguyên/timeout thực tế, tra tên sau mất reply, guest Python/kiến trúc,
 template/Image/credential, stop chậm và trần thời gian/chi phí. Trong PR này
 chỉ chủ đã đọc sandbox stopped; người làm PR không gọi sbx thật, không tạo
-sandbox, không chạy Linux image và không phát sinh chi phí. Real CLI vẫn khóa.
+sandbox, không chạy Linux image và không phát sinh chi phí. Chưa xác minh lần chạy thật.

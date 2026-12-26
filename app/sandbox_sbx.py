@@ -1,8 +1,4 @@
-"""Unwired sbx v0.57.0 adapter. Tests invoke only a synthetic executable.
-
-No production CLI path instantiates this class. Stopped response fields are owner-observed; running schemas and lifecycle
-semantics require verification before live wiring.
-"""
+"""Controlled sbx v0.57.0 adapter. Tests invoke only a synthetic executable."""
 from collections.abc import Callable
 from pathlib import Path
 import os
@@ -15,7 +11,7 @@ import time
 
 from app import sandbox_sbx_json as wire
 from app.placement_priority import DOCKER_SIZES
-from app.sandbox_driver import COMMAND, REPO, Receipt, Spec
+from app.sandbox_driver import BRANCHES, COMMAND, REPO, Receipt, Spec
 
 SBX_VERSION = "v0.57.0"
 # Docker Official Image's linux/amd64 manifest (not a mutable tag or index).
@@ -34,6 +30,10 @@ GUEST_CHECK = "import platform,sys; print(f'{sys.version_info.major}.{sys.versio
 class DriverFailure(OSError):
     def __init__(self, reason="sbx_command_failed"):
         super().__init__(reason)
+
+
+class UntrustedCommit(DriverFailure):
+    pass
 
 
 class SbxOutputLimit(DriverFailure):
@@ -61,7 +61,7 @@ class SbxDriver:
     def __init__(self, binary: Path, owner_home: Path, *, control_seconds=5, command_seconds=120):
         binary = Path(binary)
         owner_home = Path(owner_home)
-        if not binary.is_absolute() or binary.resolve() != binary or not binary.is_file():
+        if not binary.is_absolute() or binary.resolve() != binary or not binary.is_file() or not os.access(binary, os.X_OK):
             raise DriverFailure("absolute_sbx_binary_required")
         st = binary.stat()
         if st.st_uid not in (0, os.getuid()) or st.st_mode & 0o022:
@@ -82,6 +82,9 @@ class SbxDriver:
         self.checked = False
         self.known = {}
         self.ready = {}
+        self.pytest_output = bytearray()
+        self.schemas = {}
+        self.last_shape = {}
 
     def _raw(self, args, *, seconds, output: Callable[[bytes], None] | None = None):
         """Drain both pipes together; cap their combined bytes, never log them."""
@@ -172,7 +175,15 @@ class SbxDriver:
         code, raw = self._call(["inspect", target, "--format", "json"])
         if code:
             raise wire.Uncertain()
-        return wire.inspect(raw, expected=target)
+        self.last_shape["inspect"] = wire.shape(raw)
+        try:
+            name, sid = wire.identity(raw, target)
+            if target == name:
+                self.known[name.removeprefix("sys019-")] = sid
+            return wire.inspect(raw, expected=target)
+        except wire.Uncertain:
+            self.schemas["inspect"] = wire.shape(raw)
+            raise
 
     @staticmethod
     def _result(i):
@@ -202,21 +213,31 @@ class SbxDriver:
         self.ready[target] = (name, size, ttl_seconds, deadline)
         return self._result(i)
 
-    @staticmethod
-    def _check_running(i, name, size):
+    def _check_running(self, i, name, size):
         if (i.name != name or i.state != "running" or i.agent != "shell"
                 or (i.cpus, i.memory_mib) != SIZES[size]
                 or i.on_timeout != "stop" or i.ttl_paused):
+            self.schemas["inspect"] = self.last_shape["inspect"]
             raise DriverFailure("sbx_configuration_unverified")
 
     def _remaining(self, sid, duration):
-        return wire.remaining_seconds(self._ttl(sid), duration)
+        lifetime = self._ttl(sid)
+        try:
+            return wire.remaining_seconds(lifetime, duration)
+        except wire.Uncertain:
+            self.schemas["ttl"] = self.last_shape["ttl"]
+            raise
 
     def _ttl(self, sid):
         code, raw = self._call(["ttl", wire.sandbox_id(sid), "--format", "json"])
         if code:
             raise wire.Uncertain()
-        return wire.ttl(raw, expected=sid)
+        self.last_shape["ttl"] = wire.shape(raw)
+        try:
+            return wire.ttl(raw, expected=sid)
+        except wire.Uncertain:
+            self.schemas["ttl"] = wire.shape(raw)
+            raise
 
     def receipt(self, intent):
         try:
@@ -227,7 +248,10 @@ class SbxDriver:
             self.known[intent] = i.id
             return self._result(i)
         except wire.Uncertain:
-            return None
+            # Exact name + validated ID may prove ownership even when the
+            # lifecycle schema is unknown. Only cleanup uses this receipt.
+            sid = self.known.get(intent)
+            return Receipt(intent, sid, "unknown") if sid else None
 
     def inspect(self, sandbox_id):
         try:
@@ -244,7 +268,7 @@ class SbxDriver:
 
     def run(self, sandbox_id, spec, output):
         sid = wire.sandbox_id(sandbox_id)
-        if (spec.repository != REPO or spec.argv != COMMAND or spec.env != () or type(spec.commit) is not str
+        if (spec.branch not in BRANCHES or spec.repository != REPO or spec.argv != COMMAND or spec.env != () or type(spec.commit) is not str
                 or len(spec.commit) != 40 or any(c not in "0123456789abcdef" for c in spec.commit)):
             raise DriverFailure("sbx_workload_not_allowed")
         if sid not in self.ready:
@@ -258,15 +282,21 @@ class SbxDriver:
                 raise SbxOutputLimit("sbx_output_limit")
             output(buf)
 
-        def step(*args, inside=True, final=False):
+        def step(*args, inside=True, final=False, ancestry=False):
             # exec can resume a stopped sandbox. Never knowingly exec one.
             i = self._inspect(sid)
             self._check_running(i, name, size)
             remaining = self._remaining(sid, duration)
             if remaining <= TTL_GUARD_SECONDS:
                 raise DriverFailure("sbx_expiring")
+            def capture(buf):
+                if final:
+                    self.pytest_output.extend(buf[:wire.MAX_OUTPUT - len(self.pytest_output)])
+                count(buf)
             code, raw = self._call(["exec", "--workdir", WORKDIR if inside else "/tmp", sid, *args],
-                                   work=True, output=count, ttl_remaining=remaining, deadline=deadline, final=final)
+                                   work=True, output=capture, ttl_remaining=remaining, deadline=deadline, final=final)
+            if ancestry and code not in (0, 125, 127):
+                raise UntrustedCommit("commit_not_on_approved_branch")
             if code in (125, 127) or code != 0 and not final:
                 raise DriverFailure("sbx_exec_unavailable")
             return code, raw
@@ -277,9 +307,10 @@ class SbxDriver:
         if guest.strip() != b"3.13/x86_64":
             raise DriverFailure("sbx_guest_mismatch")
         step("git", "init", WORKDIR, inside=False)
-        step("git", "-c", "credential.helper=", "fetch", "--depth=1", "--no-tags",
-             "https://github.com/kimdat546/ai-sysadmin.git", spec.commit)
-        step("git", "checkout", "--detach", "FETCH_HEAD")
+        step("git", "-c", "credential.helper=", "fetch", "--no-tags",
+             "https://github.com/kimdat546/ai-sysadmin.git", "refs/heads/" + spec.branch)
+        step("git", "merge-base", "--is-ancestor", spec.commit, "FETCH_HEAD", ancestry=True)
+        step("git", "checkout", "--detach", spec.commit)
         _, actual = step("git", "rev-parse", "HEAD")
         if actual.strip() != spec.commit.encode("ascii"):
             raise DriverFailure("sbx_commit_mismatch")
