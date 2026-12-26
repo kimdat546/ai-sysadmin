@@ -1,0 +1,11 @@
+{
+  "limits": [{
+    "id": "lab", "source": "fixture", "source_ref": "demo-rules",
+    "observed_at": "2026-12-20T06:00:00Z", "window_end": "2026-12-20T07:00:00Z",
+    "access": "allow", "event": "heartbeat", "privacy": "private",
+    "free_cpu": 1, "oom_last_15m": 0,
+    "cost": {"basis": "fixed_sunk", "currency": "USD"},
+    "provider": "demo-provider", "project": "demo", "finance_ref": "demo-ledger",
+    "pool_ref": "demo-minutes", "charge_ref": "demo-compute"
+  }]
+}

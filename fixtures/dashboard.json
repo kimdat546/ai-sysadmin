@@ -1,0 +1,10 @@
+[
+  {
+    "node": "lab", "schema": 2, "observed": 1797746400,
+    "cpu_bp": 1250, "memory_bytes": [8589934592, 4800380928],
+    "root_bytes": [10737418240, 4294967296], "network_bps": null,
+    "uptime_s": 7200, "load_x100": [12, 10, 9],
+    "swap_bytes": [0, 0], "psi_bp": {"cpu": [0, 0, 0], "memory": null, "io": null},
+    "temp_dc": 420, "mem_pressure": null, "thermal": null, "cpu_limit_pct": null
+  }
+]

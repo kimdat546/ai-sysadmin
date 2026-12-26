@@ -1,0 +1,12 @@
+{
+  "machines": [
+    {"id":"demo-xeon","source":"fixture","source_ref":"synthetic-adv-v1","observed_at":"2026-12-19T05:00:00Z","status":"online","ram_available_mib":8192,"window_minutes":120,"access":"allow","cost":{"basis":"fixed_sunk","currency":"USD","rate_microunits_per_hour":null,"fixed_monthly_microunits":null}},
+    {"id":"demo-mini","source":"fixture","source_ref":"synthetic-adv-v1","observed_at":"2026-12-19T05:30:00Z","status":"online","ram_available_mib":5120,"window_minutes":60,"access":"allow","cost":{"basis":"fixed_sunk","currency":"USD","rate_microunits_per_hour":null,"fixed_monthly_microunits":null}},
+    {"id":"demo-vps-metered","source":"fixture","source_ref":"synthetic-adv-v1","observed_at":"2026-12-19T05:50:00Z","status":"online","ram_available_mib":16384,"window_minutes":480,"access":"allow","cost":{"basis":"metered","currency":"USD","rate_microunits_per_hour":50000,"fixed_monthly_microunits":null}},
+    {"id":"demo-stale","source":"fixture","source_ref":"synthetic-adv-v1","observed_at":"2026-12-16T00:00:00Z","status":"online","ram_available_mib":8192,"window_minutes":120,"access":"allow","cost":{"basis":"fixed_sunk","currency":"USD","rate_microunits_per_hour":null,"fixed_monthly_microunits":null}},
+    {"id":"demo-unknown-ram","source":"fixture","source_ref":"synthetic-adv-v1","observed_at":"2026-12-19T05:00:00Z","status":"online","ram_available_mib":null,"window_minutes":120,"access":"allow","cost":{"basis":"fixed_sunk","currency":"USD","rate_microunits_per_hour":null,"fixed_monthly_microunits":null}},
+    {"id":"demo-unknown-cost","source":"fixture","source_ref":"synthetic-adv-v1","observed_at":"2026-12-19T05:00:00Z","status":"online","ram_available_mib":8192,"window_minutes":120,"access":"allow","cost":{"basis":"unknown","currency":null,"rate_microunits_per_hour":null,"fixed_monthly_microunits":null}},
+    {"id":"demo-denied","source":"fixture","source_ref":"synthetic-adv-v1","observed_at":"2026-12-19T05:00:00Z","status":"online","ram_available_mib":8192,"window_minutes":120,"access":"deny","cost":{"basis":"fixed_sunk","currency":"USD","rate_microunits_per_hour":null,"fixed_monthly_microunits":null}},
+    {"id":"demo-small","source":"fixture","source_ref":"synthetic-adv-v1","observed_at":"2026-12-19T05:00:00Z","status":"online","ram_available_mib":1024,"window_minutes":120,"access":"allow","cost":{"basis":"fixed_sunk","currency":"USD","rate_microunits_per_hour":null,"fixed_monthly_microunits":null}}
+  ]
+}

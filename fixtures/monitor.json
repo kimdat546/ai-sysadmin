@@ -1,0 +1,122 @@
+{
+  "hosts": [
+    "demo-a",
+    "demo-b",
+    "demo-c",
+    "demo-d"
+  ],
+  "providers": [
+    "demo-provider"
+  ],
+  "memory": [
+    {
+      "meta": {"id": "demo-d", "source": "fixture", "source_ref": "demo-memory", "observed_at": "2026-12-19T05:59:00Z"},
+      "meminfo": "MemTotal: 8388608 kB\nMemAvailable: 4194304 kB\n"
+    }
+  ],
+  "signals": [
+    {
+      "id": "demo-a",
+      "source": "fixture",
+      "source_ref": "demo-events",
+      "event": "heartbeat",
+      "observed_at": "2026-12-19T05:45:00Z"
+    },
+    {
+      "id": "demo-b",
+      "source": "fixture",
+      "source_ref": "demo-events",
+      "event": "heartbeat",
+      "observed_at": "2026-12-19T05:44:59.999999Z"
+    },
+    {
+      "id": "demo-c",
+      "source": "fixture",
+      "source_ref": "demo-events",
+      "event": "disconnected",
+      "observed_at": "2026-12-19T05:59:00Z"
+    },
+    {
+      "id": "demo-a",
+      "source": "fixture",
+      "source_ref": "demo-events",
+      "event": "disconnected",
+      "observed_at": "2026-12-19T05:43:00Z"
+    }
+  ],
+  "costs": [
+    {
+      "source": "fixture",
+      "source_ref": "demo-ledger",
+      "observed_at": "2026-12-19T06:00:00Z",
+      "provider": "demo-provider",
+      "project": "demo",
+      "period_start": "2026-12-01T00:00:00Z",
+      "period_end": "2027-01-01T00:00:00Z",
+      "currency": "USD",
+      "category": "variable",
+      "billed_microunits": null,
+      "accrued_microunits": 200,
+      "estimated_microunits": 300,
+      "credit_microunits": null,
+      "credit_expires_at": null,
+      "id": "compute",
+      "kind": "detail", "charge_ref": "line-compute",
+      "credit_scope": null
+    },
+    {
+      "source": "fixture",
+      "source_ref": "demo-ledger",
+      "observed_at": "2026-12-19T06:00:00Z",
+      "provider": "demo-provider",
+      "project": "demo",
+      "period_start": "2026-12-01T00:00:00Z",
+      "period_end": "2027-01-01T00:00:00Z",
+      "currency": "USD",
+      "category": "variable",
+      "billed_microunits": null,
+      "accrued_microunits": 100,
+      "estimated_microunits": 300,
+      "credit_microunits": 50,
+      "credit_expires_at": "2026-12-19T06:00:00Z",
+      "id": "storage",
+      "kind": "detail", "charge_ref": "line-storage",
+      "credit_scope": "demo-credit"
+    },
+    {
+      "source": "fixture",
+      "source_ref": "demo-ledger",
+      "observed_at": "2026-12-19T06:00:00Z",
+      "provider": "demo-provider",
+      "project": "demo",
+      "period_start": "2026-12-01T00:00:00Z",
+      "period_end": "2027-01-01T00:00:00Z",
+      "currency": "USD",
+      "category": "fixed",
+      "billed_microunits": 5000000,
+      "accrued_microunits": null,
+      "estimated_microunits": null,
+      "credit_microunits": null,
+      "credit_expires_at": null,
+      "id": "subscription",
+      "kind": "detail", "charge_ref": "line-subscription",
+      "credit_scope": null
+    }
+  ],
+  "quotas": [
+    {
+      "source": "fixture",
+      "source_ref": "demo-ledger",
+      "observed_at": "2026-12-19T06:00:00Z",
+      "provider": "demo-provider",
+      "project": "demo",
+      "period_start": "2026-12-01T00:00:00Z",
+      "period_end": "2027-01-01T00:00:00Z",
+      "id": "api",
+      "unit": "requests",
+      "used": 70,
+      "included": 100,
+      "pool_ref": "demo-api"
+    }
+  ]
+}
