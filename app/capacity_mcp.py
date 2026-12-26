@@ -9,11 +9,15 @@ import http.client
 import io
 import json
 import os
+import queue
 import re
+import socket
+import ssl
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
@@ -21,13 +25,18 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+import certifi
+
 from app.json_input import strict_json
 from app.machine_capacity import parse
 
 TOOL = "get_machine_capacity"
 SERVICE = "ai-sysadmin.infra-mcp"
 WAIT = 300
+MAX_RETRY = 3600
 TIMEOUT = 5
+# getaddrinfo cannot be cancelled portably. Bound outstanding DNS work per process.
+_DNS_SLOT = threading.BoundedSemaphore(1)
 LIMIT = 96 * 1024
 CACHE = Path(__file__).resolve().parents[1] / ".local" / "capacity-mcp"
 WIRE = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -71,7 +80,7 @@ def endpoint(url):
         if type(url) is not str or len(url) > 2048 or not re.fullmatch(r"[!-~]+", url):
             raise ValueError()
         u = urlsplit(url)
-        if (u.scheme != "https" or not u.hostname or u.username is not None or u.password is not None
+        if (u.scheme != "https" or not u.hostname or u.hostname.endswith(".") or u.username is not None or u.password is not None
                 or u.query or u.fragment or "\\" in url or "%" in u.netloc or u.port == 0
                 or u.path != "/mcp" or not re.fullmatch(r"[a-zA-Z0-9.:-]+|\[[0-9a-fA-F:]+\](:[0-9]+)?", u.netloc)):
             raise ValueError()
@@ -99,21 +108,87 @@ class _DeadlineReader(io.RawIOBase):
         super().close()
 
 
+def _remaining(end):
+    seconds = end - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError()
+    return seconds
+
+
+def _resolve(host, port, end):
+    # Only DNS runs here; a late result cannot connect, read a token, or send.
+    # A daemon thread does not block process exit if the OS resolver hangs.
+    result = queue.SimpleQueue()
+    if not _DNS_SLOT.acquire(timeout=_remaining(end)):
+        raise TimeoutError()
+
+    def lookup():
+        try:
+            rows = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            result.put((rows, None))
+        except Exception as exc:
+            result.put((None, exc))
+        finally:
+            _DNS_SLOT.release()
+
+    try:
+        threading.Thread(target=lookup, daemon=True).start()
+    except BaseException:
+        _DNS_SLOT.release()
+        raise
+    try:
+        rows, error = result.get(timeout=_remaining(end))
+    except queue.Empty:
+        raise TimeoutError() from None
+    _remaining(end)
+    if error is not None:
+        raise error
+    return rows
+
+
+def _connect_tls(host, port, context, end):
+    for family, kind, proto, _, address in _resolve(host, port, end):
+        _remaining(end)
+        try:
+            raw = socket.socket(family, kind, proto)
+        except OSError:
+            continue
+        try:
+            raw.settimeout(_remaining(end))
+            try:
+                raw.connect(address)
+            except OSError:
+                continue
+            raw.settimeout(_remaining(end))
+            # Do not retry a failed certificate/hostname check on another IP.
+            return context.wrap_socket(raw, server_hostname=host)
+        finally:
+            raw.close()  # SSLSocket owns the fd after a successful wrap.
+    _remaining(end)
+    raise OSError("no reachable address")
+
+
 def _post(u, ident):
     # No redirect support, proxy or cookie jar; credentials go to exactly this TLS connection.
     end = time.monotonic() + TIMEOUT
-    con = http.client.HTTPSConnection(u.hostname, u.port, timeout=TIMEOUT)
+    # Unlike create_default_context(), this never enables SSLKEYLOGFILE.
+    # Load only the hash-locked Mozilla bundle, not OpenSSL's env-based paths.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.verify_flags |= ssl.VERIFY_X509_STRICT | ssl.VERIFY_X509_PARTIAL_CHAIN
+    context.load_verify_locations(cafile=certifi.where())
+    context.set_alpn_protocols(["http/1.1"])
+    con = http.client.HTTPSConnection(u.hostname, u.port, timeout=TIMEOUT, context=context)
+    con.auto_open = False
     try:
+        con.sock = _connect_tls(u.hostname, con.port, context, end)
+        con.sock.settimeout(_remaining(end))
         con.request("POST", "/mcp", WIRE, headers={
             "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
             "MCP-Protocol-Version": "2025-11-25", "CF-Access-Client-Id": ident.client_id,
             "CF-Access-Client-Secret": ident.secret})
         sock = con.sock
         def remaining():
-            seconds = end - time.monotonic()
-            if seconds <= 0:
-                raise TimeoutError()
-            sock.settimeout(seconds)
+            sock.settimeout(_remaining(end))
         remaining()
         # A socket timeout alone restarts on each byte of a slow status line or header.
         reader = SimpleNamespace(makefile=lambda _: io.BufferedReader(_DeadlineReader(sock, remaining)))
@@ -142,12 +217,12 @@ def _retry_at(header, now):
         s = header.strip()
         if s.isascii() and s.isdigit():
             if len(s.lstrip("0")) > 18:
-                return 2**63 - 1
-            return max(wait_until, now + int(s.lstrip("0") or "0"))
+                return now + MAX_RETRY
+            return max(wait_until, now + min(MAX_RETRY, int(s.lstrip("0") or "0")))
         try:
             date = parsedate_to_datetime(s)
             if date.tzinfo is not None:
-                return max(wait_until, int(date.timestamp()))
+                return max(wait_until, min(now + MAX_RETRY, int(date.timestamp())))
         except (ValueError, TypeError, OverflowError, OSError):
             pass
     return wait_until
@@ -214,6 +289,10 @@ def _fetch_locked(u, state_path, keychain, post, clock):
     if state is not None:
         if not isinstance(state, dict) or type(state.get("after")) is not int or state["after"] < 0:
             raise Unavailable("invalid_cache")
+        # Older clients persisted unbounded 429 deadlines. Shorten once under lock.
+        if state.get("status") == "rate_limited" and state["after"] > now + MAX_RETRY:
+            state = {"after": now + MAX_RETRY, "status": "rate_limited"}
+            _write(state_path, state)
         if now < state["after"]:
             if "report" in state:
                 return parse(json.dumps(state["report"]), cached=True)

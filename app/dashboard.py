@@ -1,7 +1,5 @@
-"""Read-only Infrastructure Machines boundary. No access to browser credentials."""
+"""Parse Infrastructure Machines fixture and sanitized-export data only."""
 import json
-import re
-import subprocess
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
@@ -90,42 +88,3 @@ def devices(raw, now, *, local=False):
             raise ValueError("unexpected device or timestamp")
         result[sample.node] = sample
     return result
-
-
-# No URL, JavaScript, headers or shell arguments from telemetry or user input.
-_ORIGIN = "https://infra.hypercoding.dev/"
-_READ = """(async () => {
-  if (location.origin !== "https://infra.hypercoding.dev") return null;
-  const r = await fetch("/api/v1/machines", {
-    method:"GET", credentials:"same-origin", cache:"no-store", redirect:"error",
-    mode:"same-origin", signal:AbortSignal.timeout(5000)
-  });
-  if (r.status !== 200 || r.redirected ||
-      r.headers.get("content-type")?.split(";")[0] !== "application/json") return null;
-  const text = await r.text();
-  return text.length <= 8192 ? text : null;
-})()"""
-
-
-def _browse(*args):
-    reply = subprocess.run(
-        ["ardia", "browse", "--session", "ai-sysadmin-capacity", "--json", *args],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        timeout=10, check=True,
-    )
-    msg = json.loads(strict_json(reply.stdout, max_bytes=32768))
-    if (not isinstance(msg, dict) or msg.get("success") is not True
-            or msg.get("error") is not None or not isinstance(msg.get("data"), dict)):
-        raise ValueError("browser unavailable")
-    return msg["data"]
-
-
-def read_machines(tab):
-    """Borrow an existing dashboard tab. Never navigate, retry, or follow a login."""
-    if not re.fullmatch(r"t[1-9][0-9]{0,8}", tab):
-        raise ValueError("invalid tab")
-    _browse("tab", tab)
-    data = _browse("--pin-tab", "eval", "--isolated", _READ)
-    if data.get("origin") != _ORIGIN or not isinstance(data.get("result"), str):
-        raise ValueError("dashboard unavailable")
-    return data["result"]

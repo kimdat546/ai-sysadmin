@@ -3,7 +3,6 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
-from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -137,34 +136,6 @@ def test_bad_evidence(tmp_path, documents, capsys, case):
     assert capacity.main(command(tmp_path, documents)) == 2
     assert "secret-marker" not in capsys.readouterr().out
     assert not (tmp_path / "history.sqlite").exists()
-
-
-def test_live_isolated(tmp_path, documents, monkeypatch, capsys):
-    calls = []
-
-    def read(tab):
-        calls.append(tab)
-        return json.dumps([dict(documents[0][0], node="mac")])
-
-    monkeypatch.setattr(capacity.dashboard, "read_machines", read)
-    monkeypatch.setattr(capacity, "now_utc", lambda: datetime.fromisoformat(NOW))
-    db = tmp_path / "history.sqlite"
-    args = ["--live-ardia", "t1", *JOB, "--history", str(db)]
-    for option in ("--now", "--evidence", "--finance"):
-        assert capacity.main([*args, option, NOW]) == 2
-    assert not calls
-    capsys.readouterr()
-    assert capacity.main(args) == 0 and calls == ["t1"]
-    result = json.loads(capsys.readouterr().out)
-    assert result["source"] == "live" and result["decision"] == "queue"
-    assert result["candidates"][0]["source"] == "live"
-    assert result["candidates"][0]["evidence"]["free_cpu"] is None
-    assert {"permission_unknown", "cost_unknown", "quota_unknown"} <= set(result["candidates"][0]["reasons"])
-    assert b'"mac"' not in db.read_bytes()
-    assert advisor.read_history(db)[0]["clock"] == "system"
-    monkeypatch.setattr(capacity.dashboard, "read_machines", lambda _: "null")
-    assert capacity.main(args) == 2
-    assert len(advisor.read_history(db)) == 1
 
 
 def test_gib_and_fallback(tmp_path, documents, capsys):

@@ -1,7 +1,6 @@
 """Dashboard telemetry → placement → optional minimal decision history. Never runs jobs."""
 import json
 import sqlite3
-import subprocess
 from datetime import timedelta
 from pathlib import Path
 from typing import Literal
@@ -20,13 +19,8 @@ class EvidenceError(ValueError):
     """A public failure category, without paths or contents of input files."""
 
 
-class LiveNode(Node):
-    # The generic placement file parser must not accept a "live" claim.
-    source: Literal["live"]
-
-
 class Limits(Observation):
-    """Local evidence for a single sample. Never accepted on the live path."""
+    """Local evidence for a single imported sample."""
     event: Literal["heartbeat", "disconnected", "unknown"] = "unknown"
     access: Literal["allow", "deny", "unknown"] = "unknown"
     window_end: UtcTimestamp | None = None
@@ -62,8 +56,7 @@ def _limits(path, samples, source):
     return result
 
 
-def _node(sample, limits, source, now, index):
-    live = source == "live"
+def _node(sample, limits, source, now):
     status = "unknown"
     window = None
     if limits:
@@ -71,8 +64,8 @@ def _node(sample, limits, source, now, index):
             window = max(0, (limits.window_end - now) // timedelta(minutes=1))
         if telemetry_freshness(now - sample.observed_at) == "fresh":
             status = {"heartbeat": "online", "disconnected": "offline", "unknown": "unknown"}[limits.event]
-    return (LiveNode if live else Node)(
-        id=f"node-{index}" if live else sample.node, source=source, source_ref="dashboard-machines",
+    return Node(
+        id=sample.node, source=source, source_ref="dashboard-machines",
         observed_at=sample.observed_at, status=status, window_minutes=window,
         ram_available_mib=dashboard.available_mib(sample.memory_bytes),
         disk_free_mib=dashboard.available_mib(sample.root_bytes),
@@ -132,27 +125,19 @@ def pressure_signals(sample):
 
 
 def _observations(args):
-    live = args.live_ardia is not None
-    if live:
-        if args.now is not None or args.evidence or args.finance:
-            raise ValueError("no replay or manually supplied evidence for live reads")
-        raw = dashboard.read_machines(args.live_ardia)
-        source = "live"
-    else:
-        with (args.snapshot or args.fixture).open("rb") as stream:
-            raw = stream.read(dashboard.LIMIT + 1)
-        source = "fixture" if args.fixture else "sanitized-export"
+    with (args.snapshot or args.fixture).open("rb") as stream:
+        raw = stream.read(dashboard.LIMIT + 1)
+    source = "fixture" if args.fixture else "sanitized-export"
     now = now_utc() if args.now is None else TypeAdapter(UtcTimestamp).validate_python(args.now)
     try:
-        samples = dashboard.devices(raw, now, local=not live)
+        samples = dashboard.devices(raw, now, local=True)
     except ValueError as exc:
         raise EvidenceError("invalid_samples") from exc
     try:
         limits = _limits(args.evidence, samples, source)
     except ValueError as exc:
         raise EvidenceError("invalid_limits") from exc
-    nodes = tuple(_node(s, limits.get(s.node), source, now, i)
-                  for i, s in enumerate(samples.values(), 1))
+    nodes = tuple(_node(s, limits.get(s.node), source, now) for s in samples.values())
     observations = {node.id: (sample, limits[sample.node].source_ref if sample.node in limits else None)
                     for node, sample in zip(nodes, samples.values(), strict=True)}
     return source, now, nodes, observations, limits
@@ -160,8 +145,6 @@ def _observations(args):
 
 def diagnose(args):
     """Offline incident questions need neither a fictitious job nor a ledger."""
-    if args.live_ardia is not None:
-        raise ValueError("offline only")
     source, now, nodes, observations, _ = _observations(args)
     rows = []
     for node in nodes:
@@ -210,11 +193,8 @@ def receipt(result):
 def add_sources(parser, *, offline_only=False):
     inputs = parser.add_mutually_exclusive_group(required=not offline_only)
     if offline_only:
-        parser.set_defaults(live_ardia=None)
         inputs.add_argument("--machine-capacity", type=Path, help="Tệp machine_capacity v1, chỉ đọc")
         inputs.add_argument("--machine-evidence", type=Path, help="Bản xuất lịch sử M6 v1, chỉ đọc")
-    else:
-        inputs.add_argument("--live-ardia", metavar="TAB", help="Tab Dashboard đã đăng nhập, chỉ GET Machines")
     inputs.add_argument("--fixture", type=Path, help="Mảng mẫu Dashboard giả lập")
     inputs.add_argument("--snapshot", type=Path, help="Mảng mẫu Dashboard đã làm sạch")
     parser.add_argument("--evidence", type=Path, help="Quyền, giới hạn và giá theo mẫu máy")
@@ -254,7 +234,7 @@ def main(argv=None):
             advisor.record_decision(args.history, receipt(result))
         print(json.dumps(result, ensure_ascii=False))
         return 0
-    except (OSError, ValueError, OverflowError, sqlite3.Error, subprocess.SubprocessError):
+    except (OSError, ValueError, OverflowError, sqlite3.Error):
         print(json.dumps({"error": "invalid_or_unavailable", "executed": False}))
         return 2
 

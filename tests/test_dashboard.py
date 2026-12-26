@@ -1,7 +1,6 @@
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -52,30 +51,6 @@ def test_fail_closed():
         parse(ROW)
     with pytest.raises(ValueError):
         parse(ROW, dict(ROW, cpu_bp=99), local=True)
-
-
-def test_fixed_transport(monkeypatch):
-    commands = []
-    response = {"origin": dashboard._ORIGIN, "result": "[]"}
-
-    def run(cmd, **kwargs):
-        commands.append(cmd)
-        assert kwargs["timeout"] == 10 and not kwargs.get("shell")
-        return SimpleNamespace(stdout=json.dumps({"success": True, "data": response}))
-
-    monkeypatch.setattr(dashboard.subprocess, "run", run)
-    with pytest.raises(ValueError):
-        dashboard.read_machines("--help")
-    assert dashboard.read_machines("t1") == "[]"
-    assert len(commands) == 2 and commands[0][-2:] == ["tab", "t1"]
-    assert commands[1][-4:-1] == ["--pin-tab", "eval", "--isolated"]
-    assert commands[1][-1].count('fetch("/api/v1/machines"') == 1
-    response.update(origin="https://example.org/")
-    with pytest.raises(ValueError):
-        dashboard.read_machines("t1")
-    response.update(origin=dashboard._ORIGIN, result=None)
-    with pytest.raises(ValueError):
-        dashboard.read_machines("t1")
 
 
 def test_future_second_never_rounds_down_to_now():
