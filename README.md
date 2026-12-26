@@ -17,6 +17,8 @@ Nguồn sự thật về thiết kế, mã nguồn, quyết định, tiến đ�
 Khởi tạo 2026-12-18. Prototype V0.1 offline [đạt nghiệm thu kỹ thuật](evaluations/2026-12-19-v01-review.md); chưa có deployment hoặc model đã huấn luyện. Không lưu bí mật hoặc dữ liệu vận hành nhạy cảm ở đây.
 
 ## Chạy prototype offline (không triển khai)
+
+Từ clone trống trên Linux x86_64, xem [cách cài hai venv với lock CPython 3.13 và diễn tập phục hồi bốn DB fixture](docs/sessions/2026-12-26-recovery-other-machine.md). Không dùng lock macOS hoặc DB thật.
 Xem [V0.1 offline guide](docs/V01_OFFLINE.md) và [test evidence (slice 1)](evaluations/2026-12-18-v01-offline.md), [test evidence (contracts)](evaluations/2026-12-18-v01-contracts.md).
 
 Lịch sử hardening: [63-test evidence and acceptance matrix](evaluations/2026-12-18-v01-hardening.md), [handoff](docs/sessions/2026-12-18-v01-hardening.md).
