@@ -29,6 +29,7 @@ TERMINATION_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 SIZES = {name: (cpus, gib * 1024) for name, cpus, gib in DOCKER_SIZES}
 VERSION_LINE = re.compile(rb"sbx version " + re.escape(SBX_VERSION.encode("ascii"))
                           + rb" [0-9a-fA-F]{40} \(build [0-9]+\.[0-9]+\)(?:\r?\n)?")
+TRY_HINT = re.compile(rb" *try: sbx [ -~]{1,120}")
 GUEST_CHECK = "import platform,sys; print(f'{sys.version_info.major}.{sys.version_info.minor}/{platform.machine()}')"
 
 
@@ -204,11 +205,13 @@ class SbxDriver:
             if code == 1 and not stdout:
                 # Only exact, owner-observed client-side diagnostics qualify.
                 # A substring, extra text or ambiguous response must keep hold.
-                lines = bytes(stderr).splitlines()
+                # sbx appends indented "  try: sbx ..." hints; drop only those.
+                lines = [line for line in bytes(stderr).splitlines()
+                         if not TRY_HINT.fullmatch(line)]
                 if args[:2] == ["--cloud", "create"]:
                     login = b"error: not signed in to Docker"
                     invalid = b"error: the positional sandbox kit cannot be combined with --image-ref"
-                    if lines in ([login], [login, b"try: sbx login"]):
+                    if lines == [login]:
                         self.last_local_rejection = "not_signed_in"
                     elif lines == [invalid]:
                         self.last_local_rejection = "invalid_create_flags"

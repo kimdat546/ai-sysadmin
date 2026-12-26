@@ -56,7 +56,7 @@ sid="sbx_demo_123"
 state=home/"state.json"
 if verb=="ls":
     if case=="logged-out":
-        print("error: not signed in to Docker\ntry: sbx login",file=sys.stderr)
+        print("error: not signed in to Docker\n  try: sbx login",file=sys.stderr)
         sys.exit(1)
     if case=="ls-error":
         print("unclassified provider-private-detail",file=sys.stderr)
@@ -78,7 +78,7 @@ if verb=="create":
     assert not any(a in ("--env","--env-file","-e","--mount") for a in args)
     n=arg("--name")
     if case=="reject-local-login":
-        print("error: not signed in to Docker\ntry: sbx login",file=sys.stderr);sys.exit(1)
+        print("error: not signed in to Docker\n  try: sbx login",file=sys.stderr);sys.exit(1)
     if case in ("reject-local-flags","reject-local-uncertain","reject-local-substring"):
         msg="error: the positional sandbox kit cannot be combined with --image-ref"
         print(msg if case!="reject-local-substring" else msg+"; remote request status unknown",file=sys.stderr);sys.exit(1)
@@ -120,7 +120,7 @@ if verb=="create":
     sys.exit(0)
 if not state.exists():
     if verb=="inspect" and case!="reject-local-uncertain":
-        print("error: sandbox '"+args[3]+"' not found",file=sys.stderr)
+        print("error: sandbox '"+args[3]+"' not found\n  try: sbx --cloud ls",file=sys.stderr)
     sys.exit(1)
 data=json.loads(state.read_text())
 if verb=="inspect":
